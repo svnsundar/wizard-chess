@@ -2,7 +2,7 @@ import { createStore, type StoreApi } from 'zustand/vanilla';
 import { compareMoves, type GameStore } from '../engine/gameStore';
 import type { KeyValueStorage } from '../engine/persistence';
 import type { Color } from '../engine/types';
-import { NET_PATH, type ClientMessage, type DrawAction, type RoomState, type ServerMessage } from './protocol';
+import { NET_PATH, pageRelative, type ClientMessage, type DrawAction, type RoomState, type ServerMessage } from './protocol';
 
 /** The bits of the browser's WebSocket the client uses (so tests can pass a fake). */
 export interface SocketLike {
@@ -77,10 +77,14 @@ function makeId(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export function defaultServerUrl(): string {
-  const loc = globalThis.location;
-  if (!loc) return `ws://localhost:5173${NET_PATH}`;
-  return `${loc.protocol === 'https:' ? 'wss' : 'ws'}://${loc.host}${NET_PATH}`;
+export function defaultServerUrl(base = globalThis.document?.baseURI ?? globalThis.location?.href): string {
+  if (!base) return `ws://localhost:5173${NET_PATH}`;
+  // Relative to the page, so it also works under a path prefix (Home Assistant ingress).
+  const url = pageRelative(NET_PATH, base);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  url.search = '';
+  url.hash = '';
+  return url.href;
 }
 
 const MOVE_REFUSALS = new Set(['illegal', 'stale', 'not-your-turn']);

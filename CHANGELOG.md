@@ -2,6 +2,17 @@
 
 One short entry per phase, in plain language: what you can now see or do in the game.
 
+## Home Assistant app
+
+- Wizard Chess installs as a Home Assistant app: add this GitHub repository as an app
+  repository, install **Wizard Chess**, and play from the sidebar. Phones on the home
+  network join two-device games on the app's own port (8099) by scanning the QR code,
+  which points at Home Assistant's address, without a Home Assistant login.
+- Every merge to main publishes a new app version (calendar versions such as 2026.12.0)
+  with images for amd64 and aarch64, a CHANGELOG entry and a GitHub release.
+- `bun run build:server` and `bun run start` serve the production build and the
+  two-device server together on one port, without Vite. `bun run dev` is unchanged.
+
 ## Two devices on your home Wi-Fi
 
 - Play a friend on their own phone, tablet or laptop: **A friend, two devices** on the

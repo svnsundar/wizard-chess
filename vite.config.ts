@@ -6,6 +6,10 @@ import { modelManifest } from './scripts/modelManifestPlugin.ts';
 
 export default defineConfig({
   plugins: [react(), modelManifest(), lanPlay()],
+  // Relative asset paths in the build, so it also runs under a path prefix (the Home
+  // Assistant app's sidebar page is served from /api/hassio_ingress/<token>/). The dev
+  // server treats this as '/'.
+  base: './',
   // host: true so other devices on the home network can open the game (two-device play)
   server: { host: true, port: 5173 },
   preview: { host: true, port: 4173 },
@@ -28,6 +32,6 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'server/**/*.test.ts', 'scripts/**/*.test.ts'],
   },
 });

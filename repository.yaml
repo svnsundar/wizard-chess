@@ -1,0 +1,5 @@
+# Lets Home Assistant use this GitHub repository as an app repository.
+# Settings > Apps > Install app > Menu > Repositories > Add, then enter this repository's URL.
+name: Wizard Chess
+url: https://github.com/svnsundar/wizard-chess
+maintainer: svnsundar

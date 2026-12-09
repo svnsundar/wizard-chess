@@ -27,6 +27,8 @@ Other scripts:
 | `bun run build` | Type-checks and builds a static site into `dist/` (host it anywhere) |
 | `bun run preview` | Serves the built site locally |
 | `bun run lan` | Builds, then serves it to your home network for two-device play |
+| `bun run build:server` | Bundles the production server (game files plus two-device play) into `dist-server/` |
+| `bun run start` | Runs that server on port 8099, serving `dist/` (after `build` and `build:server`) |
 | `bun run test` | Runs the Vitest suite (rules, director, choreography, audio, input) |
 | `bun run typecheck` | Strict TypeScript check only |
 | `bun run optimize-models` | Compresses real piece models in `public/models/` (see below) |
@@ -58,6 +60,41 @@ undo and hints are off in this mode. Leaving an unfinished game counts as surren
 `bun run lan` builds the game and serves the faster production build the same way (on
 port 4173), which loads more quickly on phones. On a Mac, allow incoming connections if the
 firewall asks the first time.
+
+## Home Assistant app
+
+The game also installs as a Home Assistant app (what used to be called an add-on), so
+it's always on for the household and opens from the Home Assistant sidebar.
+
+1. In Home Assistant, go to **Settings > Apps > Install app**, open the menu, choose
+   **Repositories**, select **Add** and enter `https://github.com/svnsundar/wizard-chess`. (While this
+   repository is private, add it with a read-only token instead:
+   `https://<github user>:<token>@github.com/svnsundar/wizard-chess`.)
+2. Install **Wizard Chess**, start it, and turn on **Show in sidebar**.
+3. Open it from the sidebar. For two devices, start a game as above: the QR code points
+   phones at `http://<Home Assistant's address>:8099/`, which needs no Home Assistant
+   login. If that address is wrong, set **Address for phones** in the app's
+   Configuration tab.
+
+The app runs the same server as `bun run start` in a small Node image (amd64 and
+aarch64). The sidebar page goes through Home Assistant's ingress; the port is for the
+other devices. Details: [home-assistant-app/DOCS.md](home-assistant-app/DOCS.md).
+
+### Releases
+
+Every merge to `main` releases a new app version through
+[.github/workflows/release.yml](.github/workflows/release.yml): it runs the tests,
+builds and pushes `ghcr.io/svnsundar/wizard-chess:<version>` for both architectures,
+then commits the version into `home-assistant-app/config.yaml` with a CHANGELOG entry,
+tags it `v<version>` and creates a GitHub release. Home Assistant then offers the update.
+
+Versions are calendar versions, `YEAR.MONTH.N`, like Home Assistant's own: the first
+release in December 2026 is `2026.12.0`, then `2026.12.1`, and January starts again at
+`2027.1.0`. Every merge ships, so there is no major/minor decision to make per change,
+and the number says how recent a build is. Pull requests run the tests and a test image
+build ([ci.yml](.github/workflows/ci.yml)).
+
+To try the image locally: `docker build -t wizard-chess . && docker run -p 8099:8099 wizard-chess`.
 
 ## How to play
 
@@ -121,6 +158,9 @@ src/fx        fire, dust, debris physics (Rapier), impacts, shake, hit-stop, moo
 src/audio     AudioManager (master, music and SFX buses, hall reverb), the generative score
 src/ui        HUD, title screen, settings, voice control
 src/input     click, keyboard and voice input
+src/net       two-device play: wire protocol, room server (the referee), device client
+server        production server (game files plus two-device play), also used by `bun run dev`
+home-assistant-app   the Home Assistant app definition; repository.yaml makes this repo an app repository
 ```
 
 The rules engine is always the source of truth: a move is committed to it first, then
