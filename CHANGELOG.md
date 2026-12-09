@@ -2,6 +2,24 @@
 
 One short entry per phase, in plain language: what you can now see or do in the game.
 
+## Phase 3: The dungeon hall
+
+- The board now stands in a vaulted underground hall: rows of clustered stone pillars and
+  arches on both sides, block walls, a barrel-vaulted ceiling, and a corridor at the far
+  end that fades into cool blue-grey fog.
+- Four iron braziers on tripods burn with animated flames, flicker their warm light across
+  the board, and send embers drifting up. Torches burn on the pillars.
+- Dust motes float in the air, faint shafts of moonlight slant down onto the board, and a
+  low fog rolls across the floor around it.
+- The board got its full look from the mockup: worn marble with real grooves in the
+  cracks, a thin strip of glowing amber runes naming every file and rank, and a wide stone
+  border with big carved runes and corner stones.
+- Every piece casts a soft contact shadow, which follows it when it lifts or hops.
+- Fire, runes and glowing things bloom softly; the picture has ambient occlusion, a
+  vignette and a little film grain.
+- Graphics quality (Low, Medium, High, Ultra, or Auto) is in the Match Overview panel. Auto
+  picks a level from your graphics card and steps down by itself if the game gets choppy.
+
 ## Phase 2: Board, camera and stand-in pieces
 
 - The game is now in 3D: a marble board of cream and charcoal tiles, cracked and worn, set

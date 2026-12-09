@@ -1,36 +1,41 @@
+import type { QualityProfile } from './quality';
+
 /**
- * Phase 2 lighting: cool moonlit key with soft shadows and warm fire-coloured fills at
- * the four corners. Phase 3 replaces this with the full torch-lit dungeon hall.
+ * Cool moonlight from high up (the only shadow-casting light) against warm firelight
+ * from the braziers (in Hall), a dim cool hemisphere fill, and blue-grey distance fog.
  */
-export function Lights() {
+export function Lights({ quality }: { quality: QualityProfile }) {
   return (
     <>
-      <color attach="background" args={['#07080c']} />
-      <fog attach="fog" args={['#0b0d13', 14, 34]} />
-      <hemisphereLight args={['#9fb2d4', '#2a2018', 0.75]} />
+      <color attach="background" args={['#0a0d13']} />
+      <fog attach="fog" args={['#2a3442', 22, 56]} />
+      <hemisphereLight args={['#93a7c9', '#3d3024', 1.35]} />
+      <ambientLight color="#ffb27a" intensity={0.12} />
       <directionalLight
-        position={[-4, 12, 7]}
-        intensity={1.9}
-        color="#b9c8e6"
+        position={[-6, 14, 5]}
+        intensity={1.6}
+        color="#b4c4e2"
         castShadow
-        shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-7}
-        shadow-camera-right={7}
-        shadow-camera-top={7}
-        shadow-camera-bottom={-7}
-        shadow-camera-near={1}
-        shadow-camera-far={30}
+        shadow-mapSize={[quality.shadowMapSize, quality.shadowMapSize]}
+        shadow-camera-left={-7.5}
+        shadow-camera-right={7.5}
+        shadow-camera-top={7.5}
+        shadow-camera-bottom={-7.5}
+        shadow-camera-near={2}
+        shadow-camera-far={32}
         shadow-bias={-0.0004}
-        shadow-normalBias={0.02}
+        shadow-normalBias={0.025}
       />
-      {[
-        [-6.5, 2.4, 3],
-        [6.5, 2.4, 3],
-        [-6.5, 2.4, -4],
-        [6.5, 2.4, -4],
-      ].map((p, i) => (
-        <pointLight key={i} position={p as [number, number, number]} color="#ff9a4a" intensity={9} distance={14} decay={2} />
-      ))}
+      {/* soft warm key from in front of the board so the near pieces read like the mockup */}
+      <spotLight
+        position={[0, 9, 13]}
+        angle={0.55}
+        penumbra={0.9}
+        intensity={48}
+        distance={30}
+        decay={1.6}
+        color="#ffc690"
+      />
     </>
   );
 }

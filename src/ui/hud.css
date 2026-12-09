@@ -132,3 +132,5 @@ select { background: rgba(14, 21, 37, 0.95); border: 1px solid var(--gold-dim); 
   .cams button { padding: 5px 8px; font-size: 12px; }
   .brand, .cams { min-width: 0; }
 }
+.overview .quality { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.overview .quality select { min-width: 0; padding: 3px 6px; font-size: 12px; text-transform: none; letter-spacing: 0; }

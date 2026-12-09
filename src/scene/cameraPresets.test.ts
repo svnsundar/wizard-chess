@@ -19,6 +19,10 @@ describe('camera presets', () => {
     const a = cinematicPose(0, 'w');
     const b = cinematicPose(20, 'w');
     expect(a.position).not.toEqual(b.position);
-    for (const t of [0, 5, 50, 500]) expect(cinematicPose(t, 'w').position[1]).toBeLessThan(3.2);
+    for (let t = 0; t < 600; t += 0.5) {
+      const [x, y] = cinematicPose(t, 'w').position;
+      expect(y).toBeLessThan(3.2);
+      expect(Math.abs(x)).toBeLessThan(8.2); // stays inside the arcades, clear of the pillars
+    }
   });
 });

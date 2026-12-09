@@ -11,6 +11,7 @@ import { squareToWorld } from './coords';
 export function DebugBridge() {
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
+  const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update(): void; enabled: boolean } | null;
   useEffect(() => {
     const api = ((globalThis as Record<string, unknown>).wizardChess ??= {}) as Record<string, unknown>;
     api.squareToScreen = (sq: Square, height = 0) => {
@@ -19,6 +20,14 @@ export function DebugBridge() {
       const r = gl.domElement.getBoundingClientRect();
       return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
     };
-  }, [camera, gl]);
+    /** Free camera for inspecting the scene: stops the rig from steering until reload. */
+    api.setCamera = (pos: [number, number, number], target: [number, number, number]) => {
+      (api as { freeCamera?: boolean }).freeCamera = true;
+      camera.position.set(...pos);
+      controls?.target.set(...target);
+      camera.lookAt(...target);
+      controls?.update();
+    };
+  }, [camera, gl, controls]);
   return null;
 }

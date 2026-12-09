@@ -7,6 +7,8 @@ export type Quality = 'low' | 'medium' | 'high' | 'ultra';
 
 export interface Settings {
   quality: Quality;
+  /** When true the game picks and adapts quality itself; choosing a level turns it off. */
+  qualityAuto: boolean;
   cinematicCaptures: boolean;
   musicVolume: number;
   sfxVolume: number;
@@ -42,6 +44,7 @@ export interface SceneActions {
 
 export const DEFAULT_SETTINGS: Settings = {
   quality: 'high',
+  qualityAuto: true,
   cinematicCaptures: true,
   musicVolume: 0.6,
   sfxVolume: 0.8,

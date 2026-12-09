@@ -39,12 +39,31 @@ function useMaterials() {
   }, []);
 }
 
+/** Soft radial blob used as a contact shadow under every piece. */
+const blobTexture = (() => {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(0,0,0,0.85)');
+  grad.addColorStop(0.45, 'rgba(0,0,0,0.55)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+})();
+const blobMaterial = new THREE.MeshBasicMaterial({ map: blobTexture, transparent: true, depthWrite: false, opacity: 0.9 });
+const blobGeometry = new THREE.PlaneGeometry(1.05, 1.05).rotateX(-Math.PI / 2);
+
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const facing = (c: Color) => (c === 'w' ? 0 : Math.PI);
 
 function Piece({ actor, mats }: { actor: Actor; mats: ReturnType<typeof useMaterials> }) {
   const ref = useRef<THREE.Group>(null);
   const meshRef = useRef<THREE.Mesh>(null);
+  const blobRef = useRef<THREE.Mesh>(null);
+  const blobMat = useMemo(() => blobMaterial.clone(), []);
   const selected = useRef(false);
   const lit = useRef(false);
   const geometry = placeholderGeometry(actor.type);
@@ -94,6 +113,14 @@ function Piece({ actor, mats }: { actor: Actor; mats: ReturnType<typeof useMater
       g.position.y = -k * 0.6;
       g.rotation.x = k * 0.5;
     }
+    const blob = blobRef.current;
+    if (blob) {
+      blob.position.set(g.position.x, 0.004, g.position.z);
+      const lift = Math.max(0, g.position.y);
+      blob.scale.setScalar(1 + lift * 0.5);
+      blob.visible = g.position.y > -0.3;
+      (blob.material as THREE.MeshBasicMaterial).opacity = 0.9 / (1 + lift * 2.5);
+    }
     if (meshRef.current) {
       const want = lit.current ? mats[`${actor.color}Lit`] : mats[actor.color];
       if (meshRef.current.material !== want) meshRef.current.material = want;
@@ -102,6 +129,8 @@ function Piece({ actor, mats }: { actor: Actor; mats: ReturnType<typeof useMater
 
   const [x0, z0] = squareToWorld(actor.square);
   return (
+    <>
+    <mesh ref={blobRef} geometry={blobGeometry} material={blobMat} position={[x0, 0.004, z0]} renderOrder={1} raycast={() => null} />
     <group ref={ref} position={[x0, 0, z0]} rotation-y={facing(actor.color)} name={`piece-${actor.id}`}>
       <mesh
         ref={meshRef}
@@ -112,6 +141,7 @@ function Piece({ actor, mats }: { actor: Actor; mats: ReturnType<typeof useMater
         userData={{ actorId: actor.id }}
       />
     </group>
+    </>
   );
 }
 

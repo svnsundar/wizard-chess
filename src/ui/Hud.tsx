@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AI_LEVELS, AI_LEVEL_ORDER, type AiLevelId } from '../engine/ai';
 import type { GameResult, PieceType, PromotionPiece } from '../engine/types';
+import type { Quality } from '../director/sceneStore';
 import { choosePromotion } from '../input/selection';
 import { director, gameStore, sceneStore, stockfish, useGame, useScene } from '../runtime';
 import { CAMERA_PRESETS } from '../scene/cameraPresets';
@@ -205,6 +206,28 @@ export function Hud() {
             <span>Black {fmtClock(clock.b)}</span>
           </div>
           <div className="foot">Classic chess · Wizard's rules</div>
+          <label className="quality">
+            Graphics
+            <select
+              value={settings.qualityAuto ? 'auto' : settings.quality}
+              onChange={(e) =>
+                sceneStore
+                  .getState()
+                  .updateSettings(
+                    e.target.value === 'auto'
+                      ? { qualityAuto: true }
+                      : { quality: e.target.value as Quality, qualityAuto: false },
+                  )
+              }
+              data-testid="quality"
+            >
+              <option value="auto">Auto ({settings.quality})</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="ultra">Ultra</option>
+            </select>
+          </label>
           <button className="link" onClick={() => setTools(!tools)}>{tools ? 'Hide tools' : 'FEN / PGN'}</button>
           {tools && (
             <div className="tools">

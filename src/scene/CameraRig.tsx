@@ -59,7 +59,7 @@ export function CameraRig() {
 
   useFrame(({ clock }, dt) => {
     const c = controls.current;
-    if (!c) return;
+    if (!c || (globalThis as { wizardChess?: { freeCamera?: boolean } }).wizardChess?.freeCamera) return;
     const pose = preset === 'cinematic' ? cinematicPose(clock.elapsedTime, side) : presetPose(preset, side);
 
     // Lean toward the selected piece (player view only, subtle).
