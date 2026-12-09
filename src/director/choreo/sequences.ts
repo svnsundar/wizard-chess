@@ -5,7 +5,7 @@ import type { Color, PieceType, Square } from '../../engine/types';
 import { squareToWorld, worldToSquare } from '../../scene/coords';
 import { addStrike, approachPoint, FORWARD_LEAN, knockbackPath, STRIKE_GAP, type StrikeInfo, type XZ } from './capture';
 import { angleDelta, planTravel, strideRock, yawToward, type TravelPlan } from './gait';
-import { cameraCue } from '../../fx/cameraCue';
+import { cameraCue, type Shot } from '../../fx/cameraCue';
 import { clearEnding, facing, hidden, poses, takePose, type Pose } from './poses';
 
 /**
@@ -81,6 +81,56 @@ interface Active {
   rookPlan: TravelPlan | null;
   restYaw: number;
   promoted: boolean;
+}
+
+/** Version of the cinematic capture shot on screen, if any. */
+let captureShot: number | null = null;
+
+/**
+ * Cinematic captures: a low, close angle on the duel, slowly drifting, focused between
+ * the two. Of a few candidate angles around the pair it picks the one with the fewest
+ * statues standing in the way, preferring the side nearer the player's camera so the
+ * cut isn't disorienting.
+ */
+export function captureAngle(
+  attacker: { x: number; z: number },
+  victim: { x: number; z: number },
+  obstacles: { x: number; z: number }[] = [],
+  eye: [number, number] = cameraCue.eye,
+): Shot {
+  const mx = (attacker.x + victim.x) / 2;
+  const mz = (attacker.z + victim.z) / 2;
+  const dx = victim.x - attacker.x;
+  const dz = victim.z - attacker.z;
+  const len = Math.hypot(dx, dz) || 1;
+  const ux = dx / len;
+  const uz = dz / len;
+  const distance = 2.7 + len * 0.25;
+  const height = 0.7;
+  let best: { angle: number; score: number } | null = null;
+  for (const side of [1, -1]) {
+    for (const back of [0.45, 0, -0.45]) {
+      // across the line of the attack, leaning a little over one or the other's shoulder
+      const cx = -uz * side - ux * back;
+      const cz = ux * side - uz * back;
+      const n = Math.hypot(cx, cz);
+      const camX = mx + (cx / n) * distance;
+      const camZ = mz + (cz / n) * distance;
+      let blocked = 0;
+      for (const o of obstacles) {
+        // distance from the statue to the sight line camera -> focus
+        const sx = mx - camX;
+        const sz = mz - camZ;
+        const t = Math.max(0, Math.min(1, ((o.x - camX) * sx + (o.z - camZ) * sz) / (sx * sx + sz * sz)));
+        const d = Math.hypot(camX + sx * t - o.x, camZ + sz * t - o.z);
+        if (d < 0.5 && t < 0.8) blocked += 1 - d;
+      }
+      const toEye = ((cx / n) * (eye[0] - mx) + (cz / n) * (eye[1] - mz)) / (Math.hypot(eye[0] - mx, eye[1] - mz) || 1);
+      const score = blocked * 2 - toEye * 0.6 + Math.abs(back) * 0.2;
+      if (!best || score < best.score) best = { angle: Math.atan2(cx, cz), score };
+    }
+  }
+  return { focus: [mx, 0.62, mz], angle: best!.angle, distance, height, fov: 34, orbit: 0.04 };
 }
 
 /** Play a timeline inside a phase: speed-scaled, skippable, final state guaranteed. */
@@ -242,6 +292,16 @@ export function installSequences(director: AnimationDirector): () => void {
       p.glow = ATTACK_GLOW;
       v.glow = BRACE_GLOW;
       fxBus.emit({ type: 'brace', x: v.x, z: v.z });
+      if (cameraCue.cinematicCaptures && !cameraCue.shot) {
+        const others = ctx.model
+          .all()
+          .filter((x) => x.id !== a.moverId && x.id !== c.victimId)
+          .map((x) => {
+            const [ox, oz] = squareToWorld(x.square);
+            return { x: ox, z: oz };
+          });
+        captureShot = cameraCue.setShot(captureAngle(p, v, others));
+      }
       const tl = timeline();
       // the attacker squares up to its victim, steadying after its approach
       const face = p.yaw + angleDelta(p.yaw, yawToward(p.x, p.z, v.x, v.z));
@@ -503,6 +563,9 @@ export function installSequences(director: AnimationDirector): () => void {
         cameraCue.clear();
       }
       if (e.type === 'sequence-end') {
+        // a cinematic capture hands the camera back to the preset
+        if (captureShot !== null && cameraCue.version === captureShot) cameraCue.setShot(null);
+        captureShot = null;
         poses.clear();
         hidden.clear();
         active = null;

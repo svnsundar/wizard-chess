@@ -13,6 +13,8 @@ import { cameraCue } from './fx/cameraCue';
 import { fxBus } from './fx/fxBus';
 import { director, gameStore, sceneStore } from './runtime';
 import './ui/hud.css';
+import { showTitle } from './ui/flow';
+import { dormancy } from './pieces/dormancy';
 
 installSequences(director);
 installEndings(director);
@@ -20,9 +22,20 @@ bindShake();
 bindAudio(sceneStore);
 
 // Expose the stores for debugging in the browser console (and for automated checks).
-Object.assign(globalThis, { wizardChess: { gameStore, sceneStore, director, assets, gsap, audio, fxBus, cameraCue } });
+Object.assign(globalThis, { wizardChess: { gameStore, sceneStore, director, assets, gsap, audio, fxBus, cameraCue, dormancy } });
 
-const gallery = new URLSearchParams(location.search).has('gallery');
+const params = new URLSearchParams(location.search);
+const gallery = params.has('gallery');
+
+// the cinematic captures setting steers the choreography's camera
+const syncCinematic = () => (cameraCue.cinematicCaptures = sceneStore.getState().settings.cinematicCaptures);
+syncCinematic();
+sceneStore.subscribe((s, prev) => {
+  if (s.settings !== prev.settings) syncCinematic();
+});
+
+// the title screen, unless skipped (?notitle, for quick testing)
+if (!gallery && !params.has('notitle')) showTitle();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>{gallery ? <Gallery /> : <App />}</StrictMode>,

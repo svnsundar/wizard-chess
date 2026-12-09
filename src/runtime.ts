@@ -18,12 +18,33 @@ export function stockfish(): StockfishClient {
   return client;
 }
 
+/**
+ * Held while the title screen is up and the statues are waking: the computer doesn't
+ * start playing (as black's opponent) until the game screen is showing.
+ */
+let releaseGate: (() => void) | null = null;
+let gate: Promise<void> = Promise.resolve();
+export const awakeGate = {
+  hold() {
+    if (releaseGate) return;
+    gate = new Promise<void>((r) => (releaseGate = r));
+  },
+  release() {
+    releaseGate?.();
+    releaseGate = null;
+  },
+  wait: () => gate,
+};
+
 attachAiDriver(gameStore, {
   think: (fen, level) => stockfish().think(fen, level),
   cancel: () => client?.cancel(),
 }, {
   // The AI never moves while the previous move is still being animated.
-  gate: () => director.whenIdle(),
+  gate: async () => {
+    await awakeGate.wait();
+    await director.whenIdle();
+  },
   onError: (e) => console.error('[ai]', e),
 });
 

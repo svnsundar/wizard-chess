@@ -19,6 +19,7 @@ export function bindDirector(game: GameStore, scene: SceneStore) {
 
   const unsubCommits = game.getState().subscribeCommits((e) => {
     scene.getState().setHint(null);
+    scene.getState().setLesson(null);
     if (e.kind === 'move') {
       director.enqueue({ kind: 'move', move: e.move });
       // checkmate or a draw on the board: play the ending once the move has landed

@@ -12,6 +12,7 @@ import { Board } from './Board';
 import { CameraRig } from './CameraRig';
 import { DebugBridge } from './DebugBridge';
 import { Hall } from './hall/Hall';
+import { LessonPaths } from './LessonPaths';
 import { Lights } from './Lights';
 import { Markers } from './Markers';
 import { PointerInput } from './PointerInput';
@@ -56,6 +57,7 @@ export function GameScene() {
         // Clicking empty space skips an animation or drops the selection.
         if (director.isBusy()) director.skipCurrent();
         else sceneStore.getState().select(null);
+        sceneStore.getState().setLesson(null);
       }}
       onCreated={({ gl }) => {
         gl.domElement.setAttribute('data-testid', 'game-canvas');
@@ -74,6 +76,7 @@ export function GameScene() {
           <Pieces />
         </PointerInput>
         <Markers />
+        <LessonPaths />
         <Dust capacity={Math.round(1400 * Math.max(0.5, quality.particles))} />
         <Debris />
         <Impacts capacity={Math.round(600 * Math.max(0.5, quality.particles))} />

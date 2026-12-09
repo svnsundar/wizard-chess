@@ -59,8 +59,14 @@ export function CameraRig() {
     }
   }, [preset, side]);
 
-  // picking a preset hands the camera back from a dramatic shot
+  // picking a preset hands the camera back from a dramatic shot (not on mount: the
+  // title screen's fly-through may already be running)
+  const firstPreset = useRef(true);
   useEffect(() => {
+    if (firstPreset.current) {
+      firstPreset.current = false;
+      return;
+    }
     cameraCue.setShot(null);
   }, [preset]);
 
@@ -105,6 +111,8 @@ export function CameraRig() {
       camera.updateProjectionMatrix();
     }
     c.update();
+    cameraCue.eye[0] = camera.position.x;
+    cameraCue.eye[1] = camera.position.z;
     const o = shake.step(Math.min(dt, 0.05), clock.elapsedTime);
     lastShake.current.set(o.x, o.y, o.z);
     // check: a slight push toward the board, eased in and out (removed next frame like the shake)

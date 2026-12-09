@@ -1,5 +1,5 @@
 import { createStore } from 'zustand/vanilla';
-import type { Square } from '../engine/types';
+import type { Color, PieceType, Square } from '../engine/types';
 import type { KeyValueStorage } from '../engine/persistence';
 
 export type CameraPreset = 'player' | 'isometric' | 'top-down' | 'cinematic';
@@ -14,12 +14,29 @@ export interface Settings {
   sfxVolume: number;
   muted: boolean;
   voiceCommands: boolean;
+  /** Right-click or long-press a piece to see every move it can make. */
+  showMoves: boolean;
   /** Animation speed multiplier, 0.5–2. */
   animSpeed: number;
   instantMoves: boolean;
 }
 
+/** Title screen (pieces dormant), waking up (the ripple), or the game itself. */
+export type Screen = 'title' | 'waking' | 'game';
+
+/** "Show me how it moves": a piece's moves traced on the board with one line of help. */
+export interface MoveLesson {
+  square: Square;
+  piece: PieceType;
+  color: Color;
+  targets: Square[];
+  text: string;
+}
+
 export interface SceneState {
+  screen: Screen;
+  lesson: MoveLesson | null;
+  settingsOpen: boolean;
   settings: Settings;
   cameraPreset: CameraPreset;
   selected: Square | null;
@@ -37,6 +54,9 @@ export interface SceneState {
 }
 
 export interface SceneActions {
+  setScreen(s: Screen): void;
+  setLesson(l: MoveLesson | null): void;
+  openSettings(on: boolean): void;
   updateSettings(patch: Partial<Settings>): void;
   setCameraPreset(p: CameraPreset): void;
   select(square: Square | null, targets?: Square[]): void;
@@ -56,6 +76,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sfxVolume: 0.8,
   muted: false,
   voiceCommands: false,
+  showMoves: true,
   animSpeed: 1,
   instantMoves: false,
 };
@@ -72,6 +93,9 @@ export function createSceneStore(storage: KeyValueStorage | null = null) {
   }
   return createStore<SceneState & SceneActions>()((set, get) => ({
     settings: initial,
+    screen: 'game',
+    lesson: null,
+    settingsOpen: false,
     cameraPreset: 'player',
     selected: null,
     hovered: null,
@@ -84,6 +108,8 @@ export function createSceneStore(storage: KeyValueStorage | null = null) {
     updateSettings(patch) {
       const settings = { ...get().settings, ...patch };
       settings.animSpeed = Math.min(2, Math.max(0.5, settings.animSpeed));
+      settings.musicVolume = Math.min(1, Math.max(0, settings.musicVolume));
+      settings.sfxVolume = Math.min(1, Math.max(0, settings.sfxVolume));
       set({ settings });
       try {
         storage?.setItem(SETTINGS_KEY, JSON.stringify(settings));
@@ -91,6 +117,9 @@ export function createSceneStore(storage: KeyValueStorage | null = null) {
         /* ignore */
       }
     },
+    setScreen: (screen) => set({ screen }),
+    setLesson: (lesson) => set({ lesson }),
+    openSettings: (settingsOpen) => set({ settingsOpen }),
     setCameraPreset: (cameraPreset) => set({ cameraPreset }),
     select: (selected, targets = []) => set({ selected, legalTargets: selected ? targets : [] }),
     hover: (hovered) => set({ hovered }),

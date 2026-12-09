@@ -2,6 +2,7 @@ import type { AnimationDirector } from '../director/AnimationDirector';
 import type { SceneStore } from '../director/sceneStore';
 import type { GameStore } from '../engine/gameStore';
 import type { PromotionPiece, Square } from '../engine/types';
+import { lessonFor, lessonText } from '../engine/lesson';
 
 export type ClickOutcome =
   | 'skipped'
@@ -22,6 +23,8 @@ export interface InputDeps {
  * A click while a sequence is playing skips that sequence instead.
  */
 export function clickSquare({ game, scene, director }: InputDeps, square: Square): ClickOutcome {
+  if (scene.getState().screen !== 'game') return 'ignored';
+  if (scene.getState().lesson) scene.getState().setLesson(null);
   if (director.isBusy()) {
     director.skipCurrent();
     return 'skipped';
@@ -93,7 +96,26 @@ export function handleKey(deps: InputDeps, key: string): boolean {
   if (key === 'Escape') {
     deps.scene.getState().select(null);
     deps.scene.getState().setPendingPromotion(null);
+    deps.scene.getState().setLesson(null);
     return true;
   }
   return false;
+}
+
+/**
+ * "Show me how it moves" (right-click or long-press a piece): trace every move it could
+ * make and explain in one line. Works for either side's pieces. Returns false when the
+ * square is empty or the feature is off.
+ */
+export function showLesson({ game, scene }: Pick<InputDeps, 'game' | 'scene'>, square: Square): boolean {
+  const s = scene.getState();
+  if (!s.settings.showMoves || s.screen !== 'game') return false;
+  const l = lessonFor(game.getState().fen, square);
+  if (!l) {
+    s.setLesson(null);
+    return false;
+  }
+  s.select(null);
+  s.setLesson({ square, piece: l.piece, color: l.color, targets: l.targets, text: lessonText(l.piece, l.color, l.targets.length) });
+  return true;
 }

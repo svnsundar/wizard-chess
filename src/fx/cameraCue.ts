@@ -33,6 +33,10 @@ export function createCameraCue() {
   let shot: Shot | null = null;
   let version = 0;
   return {
+    /** Setting: cut to a low, close angle on captures. */
+    cinematicCaptures: true,
+    /** Where the camera is (x, z), written by the rig every frame. */
+    eye: [0, 10] as [number, number],
     /** A slight push toward the action, 0..1, that eases in and drifts back out. */
     pushIn(amount: number) {
       surge = Math.max(surge, amount);
@@ -43,9 +47,10 @@ export function createCameraCue() {
       push += (surge - push) * (1 - Math.exp(-dt * 3));
       return push;
     },
-    setShot(s: Shot | null) {
+    /** Take over the camera with a shot (null hands it back). Returns the shot's version. */
+    setShot(s: Shot | null): number {
       shot = s ? { ...s } : null;
-      version++;
+      return ++version;
     },
     get shot() {
       return shot;

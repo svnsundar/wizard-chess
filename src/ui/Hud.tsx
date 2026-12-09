@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { AI_LEVELS, AI_LEVEL_ORDER, type AiLevelId } from '../engine/ai';
 import type { GameResult, PieceType, PromotionPiece } from '../engine/types';
-import type { Quality } from '../director/sceneStore';
 import { choosePromotion } from '../input/selection';
-import { director, gameStore, sceneStore, stockfish, useGame, useScene } from '../runtime';
+import { director, gameStore, sceneStore, useGame, useScene } from '../runtime';
+import { requestHint } from './actions';
 import { CAMERA_PRESETS } from '../scene/cameraPresets';
 
 const deps = { game: gameStore, scene: sceneStore, director };
@@ -163,6 +163,21 @@ function GameSummary() {
   );
 }
 
+/** "Show me how it moves": one line about the piece whose moves are traced on the board. */
+function LessonCard() {
+  const lesson = useScene((s) => s.lesson);
+  if (!lesson) return null;
+  return (
+    <div className="lesson panel" data-testid="lesson">
+      <span className={`lesson-glyph ${lesson.color}`}>{GLYPH[lesson.piece]}</span>
+      <span>{lesson.text}</span>
+      <button className="lesson-close" onClick={() => sceneStore.getState().setLesson(null)} aria-label="Close">
+        ×
+      </button>
+    </div>
+  );
+}
+
 function PromotionPicker() {
   const pending = useScene((s) => s.pendingPromotion);
   const turn = useGame((s) => s.status.turn);
@@ -189,8 +204,10 @@ export function Hud() {
   const g = useGame((s) => s);
   const preset = useScene((s) => s.cameraPreset);
   const settings = useScene((s) => s.settings);
+  const screen = useScene((s) => s.screen);
   const [tools, setTools] = useState(false);
   const [io, setIo] = useState('');
+  const [hinting, setHinting] = useState(false);
   const movesRef = useRef<HTMLOListElement>(null);
   const clock = g.clockNow();
   const humanTurn = g.mode === 'ai' && g.status.turn === g.humanColor;
@@ -209,12 +226,9 @@ export function Hud() {
         : `Move ${Math.floor(g.history.length / 2) + 1}`;
 
   const hint = async () => {
-    try {
-      const m = await stockfish().hint(g.fen);
-      sceneStore.getState().setHint({ from: m.from, to: m.to });
-    } catch {
-      /* cancelled */
-    }
+    setHinting(true);
+    await requestHint();
+    setHinting(false);
   };
 
   const boardStatus = g.result
@@ -225,6 +239,7 @@ export function Hud() {
         ? 'Initial setup'
         : 'In play';
 
+  if (screen !== 'game') return null;
   return (
     <div className="hud">
       <header className="topbar">
@@ -303,28 +318,6 @@ export function Hud() {
             <span>Black {fmtClock(clock.b)}</span>
           </div>
           <div className="foot">Classic chess · Wizard's rules</div>
-          <label className="quality">
-            Graphics
-            <select
-              value={settings.qualityAuto ? 'auto' : settings.quality}
-              onChange={(e) =>
-                sceneStore
-                  .getState()
-                  .updateSettings(
-                    e.target.value === 'auto'
-                      ? { qualityAuto: true }
-                      : { quality: e.target.value as Quality, qualityAuto: false },
-                  )
-              }
-              data-testid="quality"
-            >
-              <option value="auto">Auto ({settings.quality})</option>
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="ultra">Ultra</option>
-            </select>
-          </label>
           <button className="link" onClick={() => setTools(!tools)}>{tools ? 'Hide tools' : 'FEN / PGN'}</button>
           {tools && (
             <div className="tools">
@@ -386,8 +379,8 @@ export function Hud() {
         <button onClick={() => g.undo()} disabled={g.history.length === 0}>
           Undo
         </button>
-        <button onClick={hint} disabled={!g.isHumanTurn()}>
-          Hint
+        <button onClick={hint} disabled={!g.isHumanTurn() || hinting} data-testid="hint">
+          {hinting ? 'Thinking…' : '✦ Hint'}
         </button>
         <button onClick={() => g.newGame()}>New Game</button>
         {g.mode === 'ai' && (
@@ -402,8 +395,12 @@ export function Hud() {
         <button className="danger" onClick={() => g.resign()} disabled={!!g.result}>
           ⚑ Surrender
         </button>
+        <button onClick={() => sceneStore.getState().openSettings(true)} data-testid="open-settings">
+          ⚙ Settings
+        </button>
       </footer>
 
+      <LessonCard />
       <PromotionPicker />
       <GameSummary />
     </div>

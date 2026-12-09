@@ -8,6 +8,8 @@ import { director, gameStore, sceneStore } from '../runtime';
 import { shake } from '../fx/shake';
 import { squareToWorld } from '../scene/coords';
 import { usePieceInstance } from './assets';
+import { dormancy } from './dormancy';
+import { dustCoat } from './dustCoat';
 
 /** Snapshot of the director's actors, refreshed whenever the scene model changes. */
 function useActors(): Actor[] {
@@ -43,7 +45,7 @@ const blobGeometry = new THREE.PlaneGeometry(1.05, 1.05).rotateX(-Math.PI / 2);
 
 
 /** Eye glow levels: resting, hovered, selected, on the move, king in check. */
-const GLOW = { rest: 1, hover: 1.7, selected: 2.6, moving: 2.1, check: 3.2 };
+const GLOW = { rest: 1, hover: 1.7, selected: 2.6, moving: 2.1, check: 3.2, hint: 2.8 };
 
 function Piece({ actor }: { actor: Actor }) {
   const ref = useRef<THREE.Group>(null);
@@ -52,6 +54,9 @@ function Piece({ actor }: { actor: Actor }) {
   const blobMat = useMemo(() => blobMaterial.clone(), []);
   const selected = useRef(false);
   const lit = useRef(false);
+  const hinted = useRef(false);
+  const coat = useMemo(() => dustCoat(instance.root), [instance]);
+  useEffect(() => () => coat.dispose(), [coat]);
   const glow = useRef(GLOW.rest);
   const clip = useRef<string | undefined>(undefined);
 
@@ -60,6 +65,7 @@ function Piece({ actor }: { actor: Actor }) {
       sceneStore.subscribe((s) => {
         selected.current = s.selected === actor.square;
         lit.current = selected.current || s.hovered === actor.square;
+        hinted.current = s.hint?.from === actor.square;
       }),
     [actor.square],
   );
@@ -77,6 +83,8 @@ function Piece({ actor }: { actor: Actor }) {
     if (gone) return;
     g.rotation.order = 'YXZ'; // turn, then lean forward/back, then rock side to side
     const t = performance.now();
+    const wake = dormancy.state(actor.id);
+    coat.set(wake.dust);
     const pose = poses.get(actor.id) ?? endPoses.get(actor.id);
     if (pose) {
       // the choreography is driving this statue: show its pose exactly
@@ -89,11 +97,11 @@ function Piece({ actor }: { actor: Actor }) {
       const [x, z] = squareToWorld(actor.square);
       // a rook's stomp makes resting statues quiver on their plinths
       const quake = shake.tremor();
-      const y = (selected.current ? 0.14 : 0) + (quake > 0 ? Math.abs(Math.sin(t / 23 + x * 3 + z * 5)) * quake * 0.025 : 0);
+      const y = wake.lift + (selected.current ? 0.14 : 0) + (quake > 0 ? Math.abs(Math.sin(t / 23 + x * 3 + z * 5)) * quake * 0.025 : 0);
       const k = 1 - Math.exp(-dt * 14);
       g.position.x += (x - g.position.x) * k;
       g.position.z += (z - g.position.z) * k;
-      g.position.y += (y - g.position.y) * (1 - Math.exp(-dt * 10));
+      g.position.y += (y - g.position.y) * (1 - Math.exp(-dt * (wake.lift > 0 ? 30 : 10)));
       let dr = facing(actor.color) - g.rotation.y;
       dr = Math.atan2(Math.sin(dr), Math.cos(dr));
       g.rotation.y += dr * (1 - Math.exp(-dt * 9));
@@ -119,7 +127,10 @@ function Piece({ actor }: { actor: Actor }) {
     else if (pose && pose.y > -0.2) want = GLOW.moving;
     else if (selected.current) want = GLOW.selected;
     else if (lit.current) want = GLOW.hover;
+    else if (hinted.current) want = GLOW.hint * (0.75 + 0.25 * Math.sin(t / 150));
     if (inCheck) want = GLOW.check * (0.8 + 0.2 * Math.sin(t / 120));
+    // dormant statues' eyes are dark; they flare as they wake
+    want = want * (1 - wake.dust) + wake.flare;
     glow.current += (want - glow.current) * (1 - Math.exp(-dt * 10));
     instance.setGlow(glow.current);
     // real models with animation clips act out what the choreography is doing

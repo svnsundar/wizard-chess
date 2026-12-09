@@ -2,6 +2,31 @@
 
 One short entry per phase, in plain language: what you can now see or do in the game.
 
+## Phase 8: HUD, AI and the title screen
+
+- A title screen: the camera drifts slowly through the hall over the sleeping army, every
+  statue grey with dust and its eyes dark. Choose your opponent (the computer or a friend
+  on the same screen), the computer's level and your side (white, black or random), then
+  **Begin**: the statues wake in a ripple spreading out from the middle of the board, eyes
+  flaring, heaving themselves up and shaking off their dust. **Continue saved game** picks
+  up an unfinished game. A click or key press finishes the wake-up at once.
+- **Show me how it moves**: right-click or long-press any statue (yours or the enemy's)
+  and every move it can make is traced on the board as a glowing path, an L for a
+  knight, with light flowing out along it, plus a line explaining how that piece moves.
+- **Hint** now makes the suggested piece's eyes glow brightly, as well as pulsing its
+  square and the best target.
+- **Cinematic captures**: when a piece is taken the camera cuts to a low, close angle on
+  the duel (picking a side where no statues block the view), the background blurs (on
+  High and Ultra), then eases back to your view.
+- A **Settings** panel (in the dock and on the title screen): graphics quality, cinematic
+  captures, music and effects volume, mute, animation speed, instant moves, show me how
+  it moves, voice commands, and a way back to the title screen.
+- **Voice commands** (Chrome and Edge): switch them on in Settings and say "knight to f3",
+  "e4", "pawn takes d5", "bishop takes knight", "castle kingside", "a8 queen", or "undo",
+  "hint", "skip" and "cancel". With a piece picked up, just say the square. A small
+  bubble shows what it heard and what it did.
+- The computer doesn't start playing until the statues are awake.
+
 ## Phase 7: Special moves and endings
 
 - Promotion: once your pawn reaches the last rank and you pick a piece, the pawn shudders,

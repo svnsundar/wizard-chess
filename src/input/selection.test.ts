@@ -3,7 +3,7 @@ import { bindDirector } from '../director/bind';
 import { createSceneStore } from '../director/sceneStore';
 import { createGameStore } from '../engine/gameStore';
 import { PHASES } from '../director/phases';
-import { choosePromotion, clickSquare, handleKey, resolveClickSquare, type InputDeps } from './selection';
+import { choosePromotion, clickSquare, handleKey, resolveClickSquare, showLesson, type InputDeps } from './selection';
 
 function setup(fen?: string) {
   const game = createGameStore();
@@ -112,5 +112,35 @@ describe('click ray resolution', () => {
     expect(resolveClickSquare(deps, ['e7', 'e2'], 'e3')).toBe('e2');
     expect(resolveClickSquare(deps, [], 'e5')).toBe('e5');
     expect(resolveClickSquare(deps, [], null)).toBeNull();
+  });
+});
+
+describe('title screen and move lessons', () => {
+  it('ignores board clicks until the game screen is showing', async () => {
+    const { scene, director, deps } = setup();
+    await director.whenIdle();
+    scene.getState().setScreen('title');
+    expect(clickSquare(deps, 'g1')).toBe('ignored');
+    scene.getState().setScreen('game');
+    expect(clickSquare(deps, 'g1')).toBe('selected');
+  });
+
+  it('shows how a piece moves, for either side, and clears on click, Escape or a move', async () => {
+    const { game, scene, director, deps } = setup();
+    await director.whenIdle();
+    expect(showLesson(deps, 'b8')).toBe(true);
+    expect(scene.getState().lesson?.targets.sort()).toEqual(['a6', 'c6']);
+    expect(scene.getState().lesson?.text).toMatch(/Black knight/);
+    handleKey(deps, 'Escape');
+    expect(scene.getState().lesson).toBeNull();
+    showLesson(deps, 'e2');
+    clickSquare(deps, 'e2');
+    expect(scene.getState().lesson).toBeNull();
+    showLesson(deps, 'd2');
+    game.getState().tryMove({ from: 'e2', to: 'e4' });
+    expect(scene.getState().lesson).toBeNull();
+    expect(showLesson(deps, 'e5')).toBe(false);
+    scene.getState().updateSettings({ showMoves: false });
+    expect(showLesson(deps, 'g1')).toBe(false);
   });
 });
