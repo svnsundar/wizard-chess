@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { renderSVG } from 'uqr';
 import type { Color } from '../engine/types';
-import { CODE_LENGTH, NET_INFO_PATH, isValidCode, normalizeCode, type NetInfo } from '../net/protocol';
+import { CODE_LENGTH, NET_INFO_PATH, isValidCode, normalizeCode, pageRelative, type NetInfo } from '../net/protocol';
 import { netStore, useGame, useNet } from '../runtime';
 
 const sideName = (c: Color) => (c === 'w' ? 'White' : 'Black');
@@ -10,23 +10,33 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 /**
  * The address the other device should open. If this page was itself opened over the
  * network, that's simply this page's address; on the hosting computer (localhost) we
- * ask the server which network address it has.
+ * ask the server which network address it has. When the server names the address
+ * itself (the Home Assistant app, whose page runs inside Home Assistant while phones
+ * join on the app's own port), that wins.
  */
-function useJoinBase(): { base: string | null; loading: boolean } {
+function useJoinBase(): { base: string | null; loading: boolean; hint: string | null } {
   const local = LOCAL_HOSTS.has(location.hostname);
-  const [state, setState] = useState<{ base: string | null; loading: boolean }>(
-    local ? { base: null, loading: true } : { base: location.origin, loading: false },
-  );
+  const [state, setState] = useState<{ base: string | null; loading: boolean; hint: string | null }>({
+    base: null,
+    loading: true,
+    hint: null,
+  });
   useEffect(() => {
-    if (!local) return;
     let live = true;
-    fetch(NET_INFO_PATH)
+    const fallback = local ? null : location.origin;
+    fetch(pageRelative(NET_INFO_PATH, document.baseURI))
       .then((r) => (r.ok ? (r.json() as Promise<NetInfo>) : null))
       .then((info) => {
+        if (!live) return;
+        if (info && info.joinBase !== undefined) {
+          setState({ base: info.joinBase, loading: false, hint: info.joinHint ?? null });
+          return;
+        }
         const ip = info?.addresses[0];
-        if (live) setState({ base: ip ? `${location.protocol}//${ip}:${info.port}` : null, loading: false });
+        const base = local ? (ip ? `${location.protocol}//${ip}:${info!.port}` : null) : fallback;
+        setState({ base, loading: false, hint: null });
       })
-      .catch(() => live && setState({ base: null, loading: false }));
+      .catch(() => live && setState({ base: fallback, loading: false, hint: null }));
     return () => {
       live = false;
     };
@@ -37,7 +47,7 @@ function useJoinBase(): { base: string | null; loading: boolean } {
 /** Waiting for the friend: the room code, the address to open, and a QR code for phones. */
 function Lobby() {
   const room = useNet((s) => s.room)!;
-  const { base, loading } = useJoinBase();
+  const { base, loading, hint } = useJoinBase();
   const url = base ? `${base}/?join=${room.code}` : null;
   return (
     <div className="lobby" data-testid="lobby">
@@ -64,7 +74,7 @@ function Lobby() {
         <p className="lobby-small">
           {loading
             ? 'Finding this computer on the network…'
-            : 'This computer has no network address. Check it is on Wi-Fi, then open its address on the other device and enter the code.'}
+            : hint ?? 'This computer has no network address. Check it is on Wi-Fi, then open its address on the other device and enter the code.'}
         </p>
       )}
       <div className="lobby-wait">

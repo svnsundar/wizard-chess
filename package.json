@@ -7,8 +7,10 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:server": "bun build server/main.ts --target=node --format=esm --external bufferutil --external utf-8-validate --outfile=dist-server/server.mjs",
     "preview": "vite preview",
     "lan": "bun run build && vite preview",
+    "start": "node dist-server/server.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc -b --noEmit",

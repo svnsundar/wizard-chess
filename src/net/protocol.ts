@@ -12,6 +12,13 @@ export const NET_PATH = '/wizard-net';
 /** HTTP endpoint answering which addresses the other device can reach this computer at. */
 export const NET_INFO_PATH = `${NET_PATH}/info`;
 
+/**
+ * The same two endpoints relative to the page, for the browser. The production build
+ * can be served under a path prefix (Home Assistant ingress), so the page never asks
+ * for an absolute path.
+ */
+export const pageRelative = (path: string, base: string): URL => new URL(path.replace(/^\//, ''), base);
+
 /** Room codes: four letters, leaving out ones easily misread (I, L, O, U, V). */
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTWXYZ';
 export const CODE_LENGTH = 4;
@@ -73,6 +80,13 @@ export interface NetInfo {
   /** IPv4 addresses of this computer on the local network. */
   addresses: string[];
   port: number;
+  /**
+   * Set by the server when it knows better than this page where the other device should
+   * go (the Home Assistant app: the page runs inside Home Assistant, but phones join on
+   * the app's own port). `null` means there is no such address; `joinHint` says why.
+   */
+  joinBase?: string | null;
+  joinHint?: string;
 }
 
 const COLORS = new Set(['w', 'b', 'random']);

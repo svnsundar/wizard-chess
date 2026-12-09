@@ -1,0 +1,12 @@
+node_modules
+dist
+dist-server
+.git
+.github
+home-assistant-app
+references
+public/stockfish
+public/decoders
+public/models/_src
+*.log
+.env*
