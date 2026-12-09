@@ -1,5 +1,5 @@
 import type { Quality } from '../director/sceneStore';
-import { sceneStore, useScene } from '../runtime';
+import { gameStore, netStore, sceneStore, useScene } from '../runtime';
 import { speechSupported } from './VoiceControl';
 import { showTitle } from './flow';
 
@@ -104,11 +104,13 @@ export function SettingsPanel() {
             <button
               onClick={() => {
                 close();
-                showTitle();
+                // a game on two devices isn't saved here: going back to the title leaves it
+                if (gameStore.getState().mode === 'online' && netStore.getState().room) netStore.getState().leave();
+                else showTitle();
               }}
-              title="Your game is saved; Continue picks it up again"
+              title={gameStore.getState().mode === 'online' ? 'Leave the game on two devices' : 'Your game is saved; Continue picks it up again'}
             >
-              Title screen
+              {gameStore.getState().mode === 'online' ? 'Leave game' : 'Title screen'}
             </button>
           )}
           <button className="primary" onClick={close} data-testid="settings-close">

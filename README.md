@@ -3,7 +3,8 @@
 Giant enchanted stone statues play chess in a torch-lit dungeon hall. They move with
 weight, take their squares by force and smash or knock captured pieces off the board.
 Play against the computer (from Apprentice, which makes mistakes on purpose, up to
-Master) or against a friend on the same screen.
+Master), against a friend on the same screen, or against a friend on their own phone,
+tablet or laptop over your home Wi-Fi.
 
 Everything runs in the browser: the pieces are sculpted in code, all sound and music is
 synthesised with the Web Audio API, and the computer opponent is Stockfish running in a
@@ -25,12 +26,38 @@ Other scripts:
 | --- | --- |
 | `bun run build` | Type-checks and builds a static site into `dist/` (host it anywhere) |
 | `bun run preview` | Serves the built site locally |
+| `bun run lan` | Builds, then serves it to your home network for two-device play |
 | `bun run test` | Runs the Vitest suite (rules, director, choreography, audio, input) |
 | `bun run typecheck` | Strict TypeScript check only |
 | `bun run optimize-models` | Compresses real piece models in `public/models/` (see below) |
 
 Add `?notitle` to the URL to skip the title screen, or `?gallery` to see every piece
 side by side.
+
+## Two devices on your home Wi-Fi
+
+Each player uses their own screen and sees the board from their own side.
+
+1. On the computer that hosts the game, run `bun run dev` as usual. Besides the usual
+   addresses, the terminal prints the one for the other device, for example
+   `Two devices: ... open http://192.168.1.23:5173/`.
+2. On the title screen pick **A friend, two devices**, then **Starts the game**, choose a
+   side and press **Start and get a code**. A four-letter room code, a link and a QR code
+   appear.
+3. On the other device (same Wi-Fi), scan the QR code or open the link. Or open the
+   address and choose **Joins with a code**. The statues wake on both screens.
+
+The hosting computer runs a small WebSocket server inside the Vite server (no cloud
+service, nothing leaves your network). It checks every move with the rules engine and is
+the source of truth: a move it refuses is put back on the device that made it. If Wi-Fi
+drops or a phone goes to sleep, the device reconnects by itself and picks up the game,
+including after a page reload; the other player sees that their friend has dropped off and
+the game waits. Draw offers, surrender and rematch (sides swap) work across both devices;
+undo and hints are off in this mode. Leaving an unfinished game counts as surrendering.
+
+`bun run lan` builds the game and serves the faster production build the same way (on
+port 4173), which loads more quickly on phones. On a Mac, allow incoming connections if the
+firewall asks the first time.
 
 ## How to play
 

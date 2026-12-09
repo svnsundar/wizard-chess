@@ -2,6 +2,15 @@
 
 One short entry per phase, in plain language: what you can now see or do in the game.
 
+## Two devices on your home Wi-Fi
+
+- Play a friend on their own phone, tablet or laptop: **A friend, two devices** on the
+  title screen gives a room code, a link and a QR code; the other device opens the link
+  (or types the code) and the statues wake on both screens, each player seeing the board
+  from their own side. The computer running `bun run dev` referees every move. Devices
+  reconnect by themselves after a Wi-Fi blip, a sleeping phone or a reload. Draw offers,
+  surrender and rematch (sides swap) work across devices. Phones get a compact layout.
+
 ## Pass and play: the camera turns to each player
 
 - Playing a friend on the same screen, the camera now swings round the board to face

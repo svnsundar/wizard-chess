@@ -1,11 +1,14 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { lanPlay } from './scripts/lanPlayPlugin.ts';
 import { modelManifest } from './scripts/modelManifestPlugin.ts';
 
 export default defineConfig({
-  plugins: [react(), modelManifest()],
+  plugins: [react(), modelManifest(), lanPlay()],
+  // host: true so other devices on the home network can open the game (two-device play)
   server: { host: true, port: 5173 },
+  preview: { host: true, port: 4173 },
   build: {
     // three.js (~900 kB) loads up front; Rapier (~2.2 MB, its wasm inlined) loads lazily
     chunkSizeWarningLimit: 2300,

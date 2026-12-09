@@ -13,7 +13,7 @@ import {
   type PromotionPiece,
   type SavedGame,
   type Square,
-} from './types';
+} from './types.ts';
 
 export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 

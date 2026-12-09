@@ -10,9 +10,10 @@ import { installSequences } from './director/choreo/sequences';
 import { bindShake } from './fx/bindFx';
 import { cameraCue } from './fx/cameraCue';
 import { fxBus } from './fx/fxBus';
-import { director, gameStore, sceneStore } from './runtime';
+import { director, gameStore, netStore, sceneStore } from './runtime';
 import './ui/hud.css';
-import { showTitle } from './ui/flow';
+import { bindTwoDeviceFlow, showTitle } from './ui/flow';
+import { joinCodeFromUrl } from './ui/TitleScreen';
 import { dormancy } from './pieces/dormancy';
 
 installSequences(director);
@@ -21,7 +22,7 @@ bindShake();
 bindAudio(sceneStore, gameStore);
 
 // Expose the stores for debugging in the browser console (and for automated checks).
-Object.assign(globalThis, { wizardChess: { gameStore, sceneStore, director, assets, gsap, audio, fxBus, cameraCue, dormancy } });
+Object.assign(globalThis, { wizardChess: { gameStore, sceneStore, netStore, director, assets, gsap, audio, fxBus, cameraCue, dormancy } });
 
 // the piece gallery is a development view: load it only when asked for
 const Gallery = lazy(() => import('./ui/Gallery').then((m) => ({ default: m.Gallery })));
@@ -38,6 +39,19 @@ sceneStore.subscribe((s, prev) => {
 
 // the title screen, unless skipped (?notitle, for quick testing)
 if (!gallery && !params.has('notitle')) showTitle();
+
+// Two devices: a scanned QR code or shared link joins straight away; otherwise a device
+// that was in a game (and was reloaded, or the phone dropped the tab) goes back to it.
+if (!gallery) {
+  bindTwoDeviceFlow();
+  const code = joinCodeFromUrl();
+  if (code) {
+    netStore.getState().join(code);
+    const url = new URL(location.href);
+    url.searchParams.delete('join');
+    history.replaceState(null, '', url);
+  } else netStore.getState().resume({ quiet: true });
+}
 
 function webglAvailable(): boolean {
   try {
