@@ -10,7 +10,7 @@ uses its built-in procedural stand-in for that piece.
 Optional extras for the same piece:
 
 - `…_lod1.glb`: a lighter version (about 40% of the triangles) drawn when the piece is far
-  from the camera. `npm run optimize-models` makes this for you.
+  from the camera. `bun run optimize-models` makes this for you.
 - `…_fractured.glb`: the same model pre-split into 20–40 chunks, used when the piece is
   shattered by a capture. Without it, the game fractures the model itself (Phase 6).
 
@@ -31,7 +31,7 @@ Optional extras for the same piece:
 ## Optimizing
 
 ```
-npm run optimize-models
+bun run optimize-models
 ```
 
 dedupes, welds, simplifies to the 30K budget, writes `_lod1` versions and meshopt-compresses
