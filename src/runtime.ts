@@ -1,6 +1,7 @@
 import { useStore } from 'zustand';
 import { bindDirector } from './director/bind';
 import { createSceneStore } from './director/sceneStore';
+import { bindViewSide } from './director/viewSide';
 import { StockfishClient, createWorkerTransport } from './engine/ai';
 import { attachAiDriver } from './engine/aiDriver';
 import { createGameStore } from './engine/gameStore';
@@ -11,6 +12,7 @@ const storage = browserStorage();
 export const gameStore = createGameStore({ storage });
 export const sceneStore = createSceneStore(storage);
 export const { director } = bindDirector(gameStore, sceneStore);
+bindViewSide(gameStore, sceneStore);
 
 let client: StockfishClient | null = null;
 export function stockfish(): StockfishClient {

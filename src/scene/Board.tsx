@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import * as THREE from 'three';
-import { useGame } from '../runtime';
+import { useScene } from '../runtime';
 import { createBoardMaps, createCarvedBorderMaps, createCornerMaps, createLabelTexture } from './boardTexture';
 import { borderMaps, stoneMaterial } from './textures/stone';
 import { applyBoxUV } from './textures/canvasMaps';
@@ -28,9 +28,7 @@ const AMBER = new THREE.Color(2.6, 1.45, 0.45);
  * sits beside the file or rank it names.
  */
 function EdgeLabels() {
-  const mode = useGame((s) => s.mode);
-  const humanColor = useGame((s) => s.humanColor);
-  const black = mode === 'ai' && humanColor === 'b';
+  const black = useScene((s) => s.viewSide) === 'b';
   const files = useMemo(() => createLabelTexture(black ? [...FILES].reverse() : FILES, 1), [black]);
   const farFiles = useMemo(() => createLabelTexture(black ? FILES : [...FILES].reverse(), 5), [black]);
   const ranks = useMemo(() => createLabelTexture(black ? [...RANKS].reverse() : RANKS, 3), [black]);

@@ -62,6 +62,8 @@ Keys: **Space** skips the current animation, **Esc** puts the piece down, **M** 
 
 - **Show frame rate:** a small readout of fps, the slowest frame, the quality level,
   draw calls and triangles, for tuning on your machine.
+- **Turn to face each player** (on by default): playing a friend, the camera swings
+  round to whoever's move it is once each move has played out.
 - **Cinematic captures**, music and effects volume, mute, animation speed (0.5x to 2x),
   **Instant moves**, "show me how it moves" and voice commands.
 

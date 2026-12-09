@@ -21,6 +21,8 @@ export interface Settings {
   instantMoves: boolean;
   /** A small frame-rate and renderer readout in the corner. */
   showFps: boolean;
+  /** Pass and play: the camera turns to face whoever's move it is. */
+  followTurn: boolean;
 }
 
 /** Title screen (pieces dormant), waking up (the ripple), or the game itself. */
@@ -53,6 +55,8 @@ export interface SceneState {
   ending: 'none' | 'playing' | 'done';
   /** The player closed the post-game summary to look at the board. */
   summaryDismissed: boolean;
+  /** The side of the board the camera sits behind (kept up to date by bindViewSide). */
+  viewSide: Color;
 }
 
 export interface SceneActions {
@@ -68,6 +72,7 @@ export interface SceneActions {
   setPendingPromotion(p: SceneState['pendingPromotion']): void;
   setEnding(e: SceneState['ending']): void;
   dismissSummary(on: boolean): void;
+  setViewSide(side: Color): void;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -82,6 +87,7 @@ export const DEFAULT_SETTINGS: Settings = {
   animSpeed: 1,
   instantMoves: false,
   showFps: false,
+  followTurn: true,
 };
 
 const SETTINGS_KEY = 'wizard-chess:settings:v1';
@@ -108,6 +114,7 @@ export function createSceneStore(storage: KeyValueStorage | null = null) {
     pendingPromotion: null,
     ending: 'none',
     summaryDismissed: false,
+    viewSide: 'w',
     updateSettings(patch) {
       const settings = { ...get().settings, ...patch };
       settings.animSpeed = Math.min(2, Math.max(0.5, settings.animSpeed));
@@ -131,6 +138,7 @@ export function createSceneStore(storage: KeyValueStorage | null = null) {
     setPendingPromotion: (pendingPromotion) => set({ pendingPromotion }),
     setEnding: (ending) => set(ending === 'none' ? { ending, summaryDismissed: false } : { ending }),
     dismissSummary: (summaryDismissed) => set({ summaryDismissed }),
+    setViewSide: (viewSide) => set({ viewSide }),
   }));
 }
 
