@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "packageManager": "bun@1.4.4",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
@@ -10,8 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc -b --noEmit",
-    "optimize-models": "node scripts/optimize-models.mjs",
-    "postinstall": "node scripts/copy-wasm-assets.mjs"
+    "optimize-models": "bun scripts/optimize-models.mjs",
+    "postinstall": "bun scripts/copy-wasm-assets.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.9",

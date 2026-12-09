@@ -4,8 +4,8 @@
 // and writes a ~40% LOD1 next to each model as <name>_lod1.glb.
 // Textures are converted to KTX2 when the KTX-Software `toktx` tool is on PATH.
 //
-//   npm run optimize-models            # in place, originals backed up to public/models/_src
-//   npm run optimize-models -- some/dir
+//   bun run optimize-models            # in place, originals backed up to public/models/_src
+//   bun run optimize-models -- some/dir
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTMeshoptCompression } from '@gltf-transform/extensions';
 import { dedup, weld, simplify, prune, meshopt, getSceneVertexCount } from '@gltf-transform/functions';
@@ -82,7 +82,7 @@ async function main() {
 
     if (hasToktx) {
       for (const p of [path, lod1Path]) {
-        execFileSync('npx', ['--yes', '@gltf-transform/cli', 'uastc', p, p], { stdio: 'inherit' });
+        execFileSync('bunx', ['@gltf-transform/cli', 'uastc', p, p], { stdio: 'inherit' });
       }
     }
     console.log(

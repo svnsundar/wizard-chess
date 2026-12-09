@@ -11,22 +11,23 @@ Web Worker. No downloads beyond the page itself.
 
 ## Running it
 
-Needs Node 20.19 or newer (or 22.12+).
+Uses [Bun](https://bun.sh) 1.4 or newer as the package manager and script runner. Vite and
+Vitest still run on Node, so Node 20.19 or newer (or 22.12+) must also be installed.
 
 ```sh
-npm install
-npm run dev        # http://localhost:5173
+bun install
+bun run dev        # http://localhost:5173
 ```
 
 Other scripts:
 
 | Command | What it does |
 | --- | --- |
-| `npm run build` | Type-checks and builds a static site into `dist/` (host it anywhere) |
-| `npm run preview` | Serves the built site locally |
-| `npm test` | Runs the Vitest suite (rules, director, choreography, audio, input) |
-| `npm run typecheck` | Strict TypeScript check only |
-| `npm run optimize-models` | Compresses real piece models in `public/models/` (see below) |
+| `bun run build` | Type-checks and builds a static site into `dist/` (host it anywhere) |
+| `bun run preview` | Serves the built site locally |
+| `bun run test` | Runs the Vitest suite (rules, director, choreography, audio, input) |
+| `bun run typecheck` | Strict TypeScript check only |
+| `bun run optimize-models` | Compresses real piece models in `public/models/` (see below) |
 
 Add `?notitle` to the URL to skip the title screen, or `?gallery` to see every piece
 side by side.

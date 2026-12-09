@@ -1,6 +1,6 @@
 // Copies browser-side WASM payloads from node_modules into public/ so the game never
 // needs a CDN: the single-threaded "lite" Stockfish engine, and the Draco and Basis
-// (KTX2) decoders used when loading compressed .glb models. Runs after `npm install`.
+// (KTX2) decoders used when loading compressed .glb models. Runs after `bun install`.
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
