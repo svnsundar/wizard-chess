@@ -11,7 +11,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc -b --noEmit",
     "optimize-models": "node scripts/optimize-models.mjs",
-    "postinstall": "node scripts/copy-stockfish.mjs"
+    "postinstall": "node scripts/copy-wasm-assets.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.9",

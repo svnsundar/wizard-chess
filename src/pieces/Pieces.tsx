@@ -4,9 +4,9 @@ import * as THREE from 'three';
 import type { Actor } from '../director/SceneModel';
 import { dying, motions } from '../director/motion';
 import type { Color } from '../engine/types';
-import { director, sceneStore } from '../runtime';
+import { director, gameStore, sceneStore } from '../runtime';
 import { squareToWorld } from '../scene/coords';
-import { placeholderGeometry } from './placeholders';
+import { usePieceInstance } from './assets';
 
 /** Snapshot of the director's actors, refreshed whenever the scene model changes. */
 function useActors(): Actor[] {
@@ -21,22 +21,6 @@ function useActors(): Actor[] {
     [],
   );
   return actors;
-}
-
-/** Shared stone materials: one per side, plus a brighter variant for hover/selection. */
-function useMaterials() {
-  return useMemo(() => {
-    const make = (color: string, roughness: number, emissive: string, glow: number) =>
-      new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.02, emissive, emissiveIntensity: glow });
-    return {
-      w: make('#d6cdb9', 0.82, '#ffb347', 0),
-      b: make('#2e2c2d', 0.5, '#ff3a12', 0),
-      // Hover / selection: a neutral brightening; the coloured eye glow arrives with the
-      // real pieces in Phase 4.
-      wLit: make('#f2ead8', 0.76, '#ffcf8a', 0.04),
-      bLit: make('#4e4a4a', 0.44, '#000000', 0),
-    } satisfies Record<string, THREE.MeshStandardMaterial>;
-  }, []);
 }
 
 /** Soft radial blob used as a contact shadow under every piece. */
@@ -59,14 +43,17 @@ const blobGeometry = new THREE.PlaneGeometry(1.05, 1.05).rotateX(-Math.PI / 2);
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const facing = (c: Color) => (c === 'w' ? 0 : Math.PI);
 
-function Piece({ actor, mats }: { actor: Actor; mats: ReturnType<typeof useMaterials> }) {
+/** Eye glow levels: resting, hovered, selected, on the move, king in check. */
+const GLOW = { rest: 1, hover: 1.7, selected: 2.6, moving: 2.1, check: 3.2 };
+
+function Piece({ actor }: { actor: Actor }) {
   const ref = useRef<THREE.Group>(null);
-  const meshRef = useRef<THREE.Mesh>(null);
+  const instance = usePieceInstance(actor.color, actor.type);
   const blobRef = useRef<THREE.Mesh>(null);
   const blobMat = useMemo(() => blobMaterial.clone(), []);
   const selected = useRef(false);
   const lit = useRef(false);
-  const geometry = placeholderGeometry(actor.type);
+  const glow = useRef(GLOW.rest);
 
   useEffect(
     () =>
@@ -121,10 +108,17 @@ function Piece({ actor, mats }: { actor: Actor; mats: ReturnType<typeof useMater
       blob.visible = g.position.y > -0.3;
       (blob.material as THREE.MeshBasicMaterial).opacity = 0.9 / (1 + lift * 2.5);
     }
-    if (meshRef.current) {
-      const want = lit.current ? mats[`${actor.color}Lit`] : mats[actor.color];
-      if (meshRef.current.material !== want) meshRef.current.material = want;
-    }
+    // Eyes and gems brighten when hovered, selected, moving, or when the king is in check.
+    const st = gameStore.getState().status;
+    const inCheck = actor.type === 'k' && st.inCheck && st.turn === actor.color && !sceneStore.getState().animating;
+    let want = GLOW.rest;
+    if (m) want = GLOW.moving;
+    else if (selected.current) want = GLOW.selected;
+    else if (lit.current) want = GLOW.hover;
+    if (inCheck) want = GLOW.check * (0.8 + 0.2 * Math.sin(t / 120));
+    glow.current += (want - glow.current) * (1 - Math.exp(-dt * 10));
+    instance.setGlow(glow.current);
+    instance.update(dt);
   });
 
   const [x0, z0] = squareToWorld(actor.square);
@@ -132,14 +126,8 @@ function Piece({ actor, mats }: { actor: Actor; mats: ReturnType<typeof useMater
     <>
     <mesh ref={blobRef} geometry={blobGeometry} material={blobMat} position={[x0, 0.004, z0]} renderOrder={1} raycast={() => null} />
     <group ref={ref} position={[x0, 0, z0]} rotation-y={facing(actor.color)} name={`piece-${actor.id}`}>
-      <mesh
-        ref={meshRef}
-        geometry={geometry}
-        material={mats[actor.color]}
-        castShadow
-        receiveShadow
-        userData={{ actorId: actor.id }}
-      />
+      <primitive object={instance.root} />
+      <primitive object={instance.hitProxy} userData={{ actorId: actor.id }} />
     </group>
     </>
   );
@@ -147,11 +135,10 @@ function Piece({ actor, mats }: { actor: Actor; mats: ReturnType<typeof useMater
 
 export function Pieces() {
   const actors = useActors();
-  const mats = useMaterials();
   return (
     <group>
       {actors.map((a) => (
-        <Piece key={`${a.id}-${a.type}`} actor={a} mats={mats} />
+        <Piece key={`${a.id}-${a.type}`} actor={a} />
       ))}
     </group>
   );

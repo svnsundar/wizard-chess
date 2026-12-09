@@ -6,7 +6,7 @@ import { canvas, crack, mottle, normalFromHeight, rng, toTexture, type MaterialM
  * draw colour and height separately, derive a normal map from the height.
  */
 
-interface BlockOpts {
+export interface BlockOpts {
   size: number;
   seed: number;
   rows: number;
@@ -21,7 +21,7 @@ interface BlockOpts {
   bevel: number;
 }
 
-function blocks(o: BlockOpts): MaterialMaps {
+export function blocks(o: BlockOpts): MaterialMaps {
   const [col, cg] = canvas(o.size);
   const [hgt, hg] = canvas(o.size);
   const [rough, rg] = canvas(o.size);

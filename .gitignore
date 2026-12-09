@@ -24,3 +24,5 @@ desktop.ini
 
 # copied from node_modules at install time
 public/stockfish/
+public/decoders/
+public/models/_src/

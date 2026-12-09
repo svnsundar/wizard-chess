@@ -34,7 +34,7 @@ export function Lights({ quality }: { quality: QualityProfile }) {
         intensity={48}
         distance={30}
         decay={1.6}
-        color="#ffc690"
+        color="#ffdcb8"
       />
     </>
   );

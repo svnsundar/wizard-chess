@@ -3,6 +3,7 @@ import { Canvas, useThree } from '@react-three/fiber';
 import { Suspense, useEffect } from 'react';
 import * as THREE from 'three';
 import { Pieces } from '../pieces/Pieces';
+import { assets } from '../pieces/assets';
 import { director, sceneStore, useScene } from '../runtime';
 import { Board } from './Board';
 import { CameraRig } from './CameraRig';
@@ -55,6 +56,7 @@ export function GameScene() {
       }}
       onCreated={({ gl }) => {
         gl.domElement.setAttribute('data-testid', 'game-canvas');
+        void assets.loadModels(gl);
         const s = sceneStore.getState().settings;
         if (s.qualityAuto) sceneStore.getState().updateSettings({ quality: guessQuality(rendererName(gl)), qualityAuto: true });
       }}

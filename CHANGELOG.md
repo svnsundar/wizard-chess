@@ -2,6 +2,30 @@
 
 One short entry per phase, in plain language: what you can now see or do in the game.
 
+## Phase 4: The statues
+
+- Every piece is now a sculpted stone statue after the piece sheet, standing on a round
+  plinth carved with runes:
+  - Pawns: foot soldiers with spear and round shield (white: kettle helm; black: horned
+    helm, halberd and studded shield)
+  - Rooks: brick towers with battlements, an arched door, glowing arrow slits and a sentry
+    on top (black's are riveted with iron bands and have a horned sentry)
+  - Knights: an armoured rider on a rearing horse on a broken stone slab (white: plumed
+    helm, lance and kite shield; black: horned helm, raised axe, spiked barding)
+  - Bishops: robed clerics with crozier and book (white: mitre and beard; black: a deep
+    faceless hood with burning eyes and a thorny crozier)
+  - Queens: crowned, in a long gown and cape, with sword and scepter (black: spiked crown,
+    spiked pauldrons, mace-headed scepter)
+  - Kings: crowned and bearded in a heavy cloak, hands resting on a planted greatsword
+    (black: spiked crown and armour)
+- White is pale weathered limestone, black is dark volcanic basalt.
+- Eyes, visor slits and gems glow amber for white and ember red for black. They brighten
+  when you hover over a piece, more when you pick it up, while it moves, and a king in
+  check burns brightest.
+- Real 3D models can replace any piece: drop `white_knight.glb` (and so on) into
+  `public/models` and reload. See `public/models/README.md`.
+- `?gallery` in the address shows all twelve statues side by side, like the piece sheet.
+
 ## Phase 3: The dungeon hall
 
 - The board now stands in a vaulted underground hall: rows of clustered stone pillars and

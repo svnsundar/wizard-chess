@@ -1,0 +1,312 @@
+import * as THREE from 'three';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { Color, PieceType } from '../engine/types';
+import { applyBoxUV } from '../scene/textures/canvasMaps';
+import { sideMaterials } from './materials';
+import { buildPiece, type PieceGeometry } from './sculpt/pieces';
+
+/**
+ * Where every piece's look comes from. For each side and type it serves either a real
+ * model from public/models/{white|black}_{type}.glb (plus optional _lod1 and _fractured
+ * versions and animation clips), or, until such a file exists, the procedural stand-in.
+ * Renderers only ever call `get(color, type).instantiate()`, so swapping in real GLBs
+ * needs no code changes: drop the files in and reload.
+ */
+
+export type ClipName = 'idle' | 'walk' | 'attack' | 'hit' | 'die';
+export const CLIP_NAMES: ClipName[] = ['idle', 'walk', 'attack', 'hit', 'die'];
+
+export const TYPE_NAMES: Record<PieceType, string> = { p: 'pawn', r: 'rook', n: 'knight', b: 'bishop', q: 'queen', k: 'king' };
+export const COLOR_NAMES: Record<Color, string> = { w: 'white', b: 'black' };
+
+export function modelFileName(color: Color, type: PieceType, suffix: '' | '_lod1' | '_fractured' = ''): string {
+  return `${COLOR_NAMES[color]}_${TYPE_NAMES[type]}${suffix}.glb`;
+}
+
+/** Distance (world units) beyond which the lighter LOD1 is drawn. */
+export const LOD_DISTANCE = 17;
+
+export interface PieceInstance {
+  /** Add this to the scene. A THREE.LOD holding the detail levels. */
+  root: THREE.Object3D;
+  /** Invisible, cheap cylinder used for pointer picking instead of the detailed mesh. */
+  hitProxy: THREE.Mesh;
+  /** 1 = resting glow; >1 brighter (hover, selection, attack, check). */
+  setGlow(intensity: number): void;
+  /** Play a named clip if the model has one. Returns false when it doesn't. */
+  play(name: ClipName, opts?: { loop?: boolean; fade?: number }): boolean;
+  update(dt: number): void;
+  dispose(): void;
+}
+
+export interface PieceTemplate {
+  color: Color;
+  type: PieceType;
+  source: 'procedural' | 'glb';
+  height: number;
+  clips: THREE.AnimationClip[];
+  /** Pre-split model for shattering (Phase 6 generates one when this is null). */
+  fractured: THREE.Object3D | null;
+  instantiate(): PieceInstance;
+}
+
+// ------------------------------------------------------------------ procedural
+
+const geometryCache = new Map<string, PieceGeometry>();
+export function proceduralGeometry(color: Color, type: PieceType, lod: 0 | 1): PieceGeometry {
+  const key = `${color}${type}${lod}`;
+  let g = geometryCache.get(key);
+  if (!g) {
+    g = buildPiece(color, type, { k: lod === 0 ? 1 : 0.45 });
+    // fine-grained stone texture: one repeat every ~0.22 units
+    g = { ...g, body: applyBoxUV(g.body, 4.5) };
+    g.body.computeBoundingBox();
+    geometryCache.set(key, g);
+  }
+  return g;
+}
+
+function hitProxy(height: number): THREE.Mesh {
+  const m = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.33, 0.4, height, 10).translate(0, height / 2, 0),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  m.name = 'hit-proxy';
+  return m;
+}
+
+function proceduralTemplate(color: Color, type: PieceType): PieceTemplate {
+  const mats = sideMaterials(color);
+  const lod0 = proceduralGeometry(color, type, 0);
+  const height = lod0.body.boundingBox!.max.y;
+  return {
+    color,
+    type,
+    source: 'procedural',
+    height,
+    clips: [],
+    fractured: null,
+    instantiate() {
+      const glow = mats.glow.clone();
+      const lod = new THREE.LOD();
+      for (const [level, dist] of [
+        [0, 0],
+        [1, LOD_DISTANCE],
+      ] as const) {
+        const g = proceduralGeometry(color, type, level);
+        const group = new THREE.Group();
+        const add = (geom: THREE.BufferGeometry | null, mat: THREE.Material, shadows = true) => {
+          if (!geom) return;
+          const mesh = new THREE.Mesh(geom, mat);
+          mesh.castShadow = shadows;
+          mesh.receiveShadow = shadows;
+          mesh.raycast = () => {};
+          group.add(mesh);
+        };
+        add(g.body, mats.body);
+        add(g.runes, mats.runes);
+        add(g.masonry, mats.masonry);
+        add(g.glow, glow, false);
+        lod.addLevel(group, dist);
+      }
+      const proxy = hitProxy(height);
+      return {
+        root: lod,
+        hitProxy: proxy,
+        setGlow(k) {
+          glow.color.copy(mats.glowColor).multiplyScalar(k);
+        },
+        play: () => false,
+        update() {},
+        dispose() {
+          glow.dispose();
+          proxy.geometry.dispose();
+        },
+      };
+    },
+  };
+}
+
+// ------------------------------------------------------------------ GLB models
+
+const GLOW_NAME = /eye|glow|gem|visor|rune|ember/i;
+
+/** Scale a loaded model to the stand-in's height, centre it on its square, base on y = 0. */
+export function normalizeModel(root: THREE.Object3D, targetHeight: number): void {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  const size = box.getSize(new THREE.Vector3());
+  if (size.y <= 0) return;
+  const s = targetHeight / size.y;
+  root.scale.multiplyScalar(s);
+  root.updateMatrixWorld(true);
+  const b2 = new THREE.Box3().setFromObject(root);
+  const c = b2.getCenter(new THREE.Vector3());
+  root.position.x -= c.x;
+  root.position.z -= c.z;
+  root.position.y -= b2.min.y;
+}
+
+function glbTemplate(
+  color: Color,
+  type: PieceType,
+  main: GLTF,
+  lod1: GLTF | null,
+  fractured: GLTF | null,
+  height: number,
+): PieceTemplate {
+  const glowColor = sideMaterials(color).glowColor;
+  for (const gltf of [main, lod1, fractured]) if (gltf) normalizeModel(gltf.scene, height);
+  return {
+    color,
+    type,
+    source: 'glb',
+    height,
+    clips: main.animations,
+    fractured: fractured?.scene ?? null,
+    instantiate() {
+      const glowMats: THREE.MeshBasicMaterial[] = [];
+      const prepare = (scene: THREE.Object3D) => {
+        const copy = cloneSkinned(scene);
+        copy.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          mesh.raycast = () => {};
+          const matName = Array.isArray(mesh.material) ? '' : (mesh.material?.name ?? '');
+          if (GLOW_NAME.test(mesh.name) || GLOW_NAME.test(matName)) {
+            const m = new THREE.MeshBasicMaterial({ color: glowColor.clone(), toneMapped: false });
+            glowMats.push(m);
+            mesh.material = m;
+            mesh.castShadow = false;
+          }
+        });
+        return copy;
+      };
+      const lod = new THREE.LOD();
+      const level0 = prepare(main.scene);
+      lod.addLevel(level0, 0);
+      if (lod1) lod.addLevel(prepare(lod1.scene), LOD_DISTANCE);
+
+      const mixer = main.animations.length ? new THREE.AnimationMixer(level0) : null;
+      let current: THREE.AnimationAction | null = null;
+      const proxy = hitProxy(height);
+      const inst: PieceInstance = {
+        root: lod,
+        hitProxy: proxy,
+        setGlow(k) {
+          for (const m of glowMats) m.color.copy(glowColor).multiplyScalar(k);
+        },
+        play(name, opts = {}) {
+          if (!mixer) return false;
+          const clip = THREE.AnimationClip.findByName(main.animations, name);
+          if (!clip) return false;
+          const action = mixer.clipAction(clip);
+          action.reset();
+          action.setLoop(opts.loop === false ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
+          action.clampWhenFinished = opts.loop === false;
+          action.play();
+          if (current && current !== action) current.crossFadeTo(action, opts.fade ?? 0.25, false);
+          current = action;
+          return true;
+        },
+        update(dt) {
+          mixer?.update(dt);
+        },
+        dispose() {
+          mixer?.stopAllAction();
+          for (const m of glowMats) m.dispose();
+          proxy.geometry.dispose();
+        },
+      };
+      inst.play('idle');
+      return inst;
+    },
+  };
+}
+
+// ------------------------------------------------------------------ registry
+
+export class AssetRegistry {
+  private templates = new Map<string, PieceTemplate>();
+  private listeners = new Set<() => void>();
+  private _version = 0;
+
+  constructor(private manifest: readonly string[] = []) {}
+
+  get version(): number {
+    return this._version;
+  }
+
+  /** The current template for a piece: the real model once loaded, else the stand-in. */
+  get(color: Color, type: PieceType): PieceTemplate {
+    const key = color + type;
+    let t = this.templates.get(key);
+    if (!t) {
+      t = proceduralTemplate(color, type);
+      this.templates.set(key, t);
+    }
+    return t;
+  }
+
+  subscribe(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  /** Which pieces have a real model available (from the manifest). */
+  available(): { color: Color; type: PieceType; lod1: boolean; fractured: boolean }[] {
+    const out = [];
+    for (const color of ['w', 'b'] as Color[]) {
+      for (const type of Object.keys(TYPE_NAMES) as PieceType[]) {
+        if (!this.manifest.includes(modelFileName(color, type))) continue;
+        out.push({
+          color,
+          type,
+          lod1: this.manifest.includes(modelFileName(color, type, '_lod1')),
+          fractured: this.manifest.includes(modelFileName(color, type, '_fractured')),
+        });
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Load every real model listed in the manifest. Failures are logged once and the
+   * stand-in stays in place, so a broken file never breaks the game.
+   */
+  async loadModels(renderer: THREE.WebGLRenderer, baseUrl = `${import.meta.env.BASE_URL}models/`): Promise<void> {
+    const todo = this.available();
+    if (todo.length === 0) return;
+    const loader = new GLTFLoader();
+    const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}decoders/draco/`);
+    const ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}decoders/basis/`).detectSupport(renderer);
+    loader.setDRACOLoader(draco).setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
+    const load = (file: string) => loader.loadAsync(baseUrl + file);
+
+    await Promise.all(
+      todo.map(async ({ color, type, lod1, fractured }) => {
+        try {
+          const height = this.get(color, type).height;
+          const [main, l1, fr] = await Promise.all([
+            load(modelFileName(color, type)),
+            lod1 ? load(modelFileName(color, type, '_lod1')) : Promise.resolve(null),
+            fractured ? load(modelFileName(color, type, '_fractured')) : Promise.resolve(null),
+          ]);
+          this.templates.set(color + type, glbTemplate(color, type, main, l1, fr, height));
+        } catch (e) {
+          console.warn(`[assets] could not load ${modelFileName(color, type)}; keeping the stand-in`, e);
+        }
+      }),
+    );
+    draco.dispose();
+    ktx2.dispose();
+    this._version++;
+    for (const fn of this.listeners) fn();
+  }
+}
