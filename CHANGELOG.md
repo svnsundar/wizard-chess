@@ -2,6 +2,14 @@
 
 One short entry per phase, in plain language: what you can now see or do in the game.
 
+## Pass and play: the camera turns to each player
+
+- Playing a friend on the same screen, the camera now swings round the board to face
+  whoever's move it is, once the move (and any capture) has finished playing out. The
+  rune labels round the board turn with it. After checkmate it stays put on the final
+  position. Switch it off with **Turn to face each player** in Settings to keep the old
+  fixed view from white's side. Games against the computer are unchanged.
+
 ## Phase 9: Music, performance and polish
 
 - **Music** that follows the game, all synthesised: a hushed choir over the sleeping

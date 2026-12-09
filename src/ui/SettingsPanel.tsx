@@ -78,6 +78,13 @@ export function SettingsPanel() {
           <b>{s.animSpeed}x</b>
         </label>
         <Toggle checked={s.instantMoves} onChange={(v) => update({ instantMoves: v })} label="Instant moves" hint="Skip the animations for quick play" />
+        <Toggle
+          checked={s.followTurn}
+          onChange={(v) => update({ followTurn: v })}
+          label="Turn to face each player"
+          hint="Playing a friend: the camera swings round to whoever's move it is"
+          testId="follow-turn"
+        />
         <Toggle checked={s.showMoves} onChange={(v) => update({ showMoves: v })} label="Show me how it moves" hint="Right-click or long-press a piece to trace its moves" />
         <Toggle
           checked={s.voiceCommands && speechSupported()}
