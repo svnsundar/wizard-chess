@@ -127,6 +127,16 @@ select { background: rgba(14, 21, 37, 0.95); border: 1px solid var(--gold-dim); 
 .promo-btn.w span { color: #efe6d2; text-shadow: 0 2px 4px #000; }
 .promo-btn.b span { color: #1d1b1b; text-shadow: 0 0 3px rgba(255, 120, 80, 0.8); }
 
+/* keep the dock on screen and the side panels clear of it on laptop-sized windows */
+.left { max-height: calc(62% - 100px); }
+.left > .panel { min-height: 0; flex-shrink: 0; }
+.left > .history { display: flex; flex-direction: column; flex-shrink: 1; }
+.left > .history ol { flex: 0 1 210px; min-height: 56px; }
+@media (max-width: 1440px) {
+  .dock { gap: 9px; padding: 10px 12px; }
+  .dock button { padding: 7px 10px; }
+  .dock select { min-width: 112px; }
+}
 @media (max-width: 1280px) {
   .left, .right { width: 210px; }
   .cams button { padding: 5px 8px; font-size: 12px; }
@@ -224,3 +234,16 @@ button.primary { border-color: var(--gold); background: rgba(70, 56, 30, 0.75); 
 @keyframes mic { 50% { filter: drop-shadow(0 0 6px rgba(240, 205, 132, 0.9)); } }
 .hud { animation: hud-in 0.8s ease-out; }
 @keyframes hud-in { from { opacity: 0; } }
+
+/* Settings → Show frame rate */
+.perf-stats {
+  position: fixed; left: 50%; top: 70px; transform: translateX(-50%); z-index: 50; pointer-events: none;
+  font: 11px/1.4 ui-monospace, 'SFMono-Regular', Menlo, monospace; color: #9fd39a;
+  background: rgba(0, 0, 0, 0.55); padding: 2px 8px; border-radius: 4px; white-space: nowrap;
+}
+.perf-stats.slow { color: #f0a070; }
+.settings-keys { margin: 4px 0 0; font-size: 12px; line-height: 1.9; color: var(--muted); }
+.settings-keys kbd {
+  font: 11px ui-monospace, Menlo, monospace; color: var(--text); background: rgba(20, 29, 48, 0.9);
+  border: 1px solid var(--gold-dim); border-radius: 4px; padding: 1px 5px;
+}

@@ -1,8 +1,7 @@
-import { StrictMode } from 'react';
+import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { assets } from './pieces/assets';
-import { Gallery } from './ui/Gallery';
 import gsap from 'gsap';
 import { audio } from './audio/AudioManager';
 import { bindAudio } from './audio/bindAudio';
@@ -19,10 +18,13 @@ import { dormancy } from './pieces/dormancy';
 installSequences(director);
 installEndings(director);
 bindShake();
-bindAudio(sceneStore);
+bindAudio(sceneStore, gameStore);
 
 // Expose the stores for debugging in the browser console (and for automated checks).
 Object.assign(globalThis, { wizardChess: { gameStore, sceneStore, director, assets, gsap, audio, fxBus, cameraCue, dormancy } });
+
+// the piece gallery is a development view: load it only when asked for
+const Gallery = lazy(() => import('./ui/Gallery').then((m) => ({ default: m.Gallery })));
 
 const params = new URLSearchParams(location.search);
 const gallery = params.has('gallery');
@@ -37,6 +39,29 @@ sceneStore.subscribe((s, prev) => {
 // the title screen, unless skipped (?notitle, for quick testing)
 if (!gallery && !params.has('notitle')) showTitle();
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>{gallery ? <Gallery /> : <App />}</StrictMode>,
-);
+function webglAvailable(): boolean {
+  try {
+    const c = document.createElement('canvas');
+    return !!(c.getContext('webgl2') ?? c.getContext('webgl'));
+  } catch {
+    return false;
+  }
+}
+
+const root = document.getElementById('root')!;
+if (!webglAvailable()) {
+  root.innerHTML =
+    '<div class="boot"><h1>Wizard Chess</h1><p style="animation:none">This browser can’t show 3D graphics (WebGL is off or unsupported). Try an up-to-date Chrome, Edge, Firefox or Safari.</p></div>';
+} else {
+  createRoot(root).render(
+    <StrictMode>
+      {gallery ? (
+        <Suspense fallback={null}>
+          <Gallery />
+        </Suspense>
+      ) : (
+        <App />
+      )}
+    </StrictMode>,
+  );
+}

@@ -1,0 +1,100 @@
+# Wizard Chess
+
+Giant enchanted stone statues play chess in a torch-lit dungeon hall. They move with
+weight, take their squares by force and smash or knock captured pieces off the board.
+Play against the computer (from Apprentice, which makes mistakes on purpose, up to
+Master) or against a friend on the same screen.
+
+Everything runs in the browser: the pieces are sculpted in code, all sound and music is
+synthesised with the Web Audio API, and the computer opponent is Stockfish running in a
+Web Worker. No downloads beyond the page itself.
+
+## Running it
+
+Needs Node 20.19 or newer (or 22.12+).
+
+```sh
+npm install
+npm run dev        # http://localhost:5173
+```
+
+Other scripts:
+
+| Command | What it does |
+| --- | --- |
+| `npm run build` | Type-checks and builds a static site into `dist/` (host it anywhere) |
+| `npm run preview` | Serves the built site locally |
+| `npm test` | Runs the Vitest suite (rules, director, choreography, audio, input) |
+| `npm run typecheck` | Strict TypeScript check only |
+| `npm run optimize-models` | Compresses real piece models in `public/models/` (see below) |
+
+Add `?notitle` to the URL to skip the title screen, or `?gallery` to see every piece
+side by side.
+
+## How to play
+
+- **Click** one of your statues, then a glowing square. Captures show an ember-red rune.
+- **Right-click or long-press** any statue to see every move it can make traced on the
+  board, with a line explaining how that piece moves.
+- **Hint** makes the best piece's eyes glow and pulses its target square.
+- **Undo** is always available against the computer.
+- **Voice commands** (Chrome and Edge, switch on in Settings): "knight to f3", "e4",
+  "bishop takes knight", "castle kingside", "undo", "hint".
+- Your game is saved as you play; **Continue** on the title screen picks it up again.
+
+Keys: **Space** skips the current animation, **Esc** puts the piece down, **M** mutes,
+**1** to **4** switch between the player, isometric, top-down and cinematic views.
+
+## Settings
+
+- **Graphics:** Auto (the default) picks a level from your graphics card, then steps up
+  or down as the frame rate allows, and scales the resolution within each level first.
+  Or pin it to Low, Medium, High or Ultra yourself.
+
+  | | Low | Medium | High | Ultra |
+  | --- | --- | --- | --- | --- |
+  | Resolution scale | 1x | up to 1.25x | up to 1.5x | up to 2x |
+  | Flickering fire lights | 2 | 4 | 4 | 4 + wall torches |
+  | Fog, light shafts | off | on | on | on |
+  | Post-processing | off | bloom, grain | + ambient occlusion, MSAA | + depth of field |
+  | Embers and dust | 30% | 60% | 100% | 140% |
+
+- **Show frame rate:** a small readout of fps, the slowest frame, the quality level,
+  draw calls and triangles, for tuning on your machine.
+- **Cinematic captures**, music and effects volume, mute, animation speed (0.5x to 2x),
+  **Instant moves**, "show me how it moves" and voice commands.
+
+## Music
+
+The score is generative and follows the game: a hushed choir over the sleeping hall on
+the title screen, slow dark choir pads in D minor during play, a low dissonant passage
+with a heartbeat pulse while a king is in check or falling, a rising major cadence when
+you win (or anyone wins, playing with a friend), a dark falling one when the computer
+beats you, and just the cavern drone after a resignation or draw. Sound pauses while the
+tab is hidden.
+
+## Real 3D models
+
+The statues are procedural stand-ins until real models exist. Drop
+`{white|black}_{pawn|rook|knight|bishop|queen|king}.glb` files into `public/models/` and
+reload: no code changes. See [public/models/README.md](public/models/README.md) for
+facing, glowing parts, animation clips and the triangle budget.
+
+## Project layout
+
+```
+src/engine    rules (chess.js), game store, Stockfish client and AI driver, autosave
+src/director  the animation director, its phase state machine and every choreography
+src/scene     hall, board, lights, camera rig, post-processing, quality levels
+src/pieces    asset registry, sculpted stand-ins, stone materials, fracturing
+src/fx        fire, dust, debris physics (Rapier), impacts, shake, hit-stop, mood
+src/audio     AudioManager (master, music and SFX buses, hall reverb), the generative score
+src/ui        HUD, title screen, settings, voice control
+src/input     click, keyboard and voice input
+```
+
+The rules engine is always the source of truth: a move is committed to it first, then
+handed to the animation director, and the scene snaps itself back to the board after
+every sequence, so an interrupted or skipped animation can never corrupt the game.
+
+See [CHANGELOG.md](CHANGELOG.md) for what each build phase added.

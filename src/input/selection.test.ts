@@ -144,3 +144,21 @@ describe('title screen and move lessons', () => {
     expect(showLesson(deps, 'g1')).toBe(false);
   });
 });
+
+describe('keyboard shortcuts', () => {
+  it('M toggles mute and 1-4 pick camera views during a game', () => {
+    const { scene, deps } = setup();
+    expect(handleKey(deps, 'm')).toBe(true);
+    expect(scene.getState().settings.muted).toBe(true);
+    handleKey(deps, 'M');
+    expect(scene.getState().settings.muted).toBe(false);
+    expect(handleKey(deps, '3')).toBe(true);
+    expect(scene.getState().cameraPreset).toBe('top-down');
+    handleKey(deps, '1');
+    expect(scene.getState().cameraPreset).toBe('player');
+    // not on the title screen: the fly-through owns the camera there
+    scene.getState().setScreen('title');
+    expect(handleKey(deps, '2')).toBe(false);
+    expect(scene.getState().cameraPreset).toBe('player');
+  });
+});

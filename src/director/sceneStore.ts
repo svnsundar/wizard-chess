@@ -19,6 +19,8 @@ export interface Settings {
   /** Animation speed multiplier, 0.5–2. */
   animSpeed: number;
   instantMoves: boolean;
+  /** A small frame-rate and renderer readout in the corner. */
+  showFps: boolean;
 }
 
 /** Title screen (pieces dormant), waking up (the ripple), or the game itself. */
@@ -79,6 +81,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showMoves: true,
   animSpeed: 1,
   instantMoves: false,
+  showFps: false,
 };
 
 const SETTINGS_KEY = 'wizard-chess:settings:v1';

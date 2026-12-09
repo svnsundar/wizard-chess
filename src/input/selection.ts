@@ -1,5 +1,5 @@
 import type { AnimationDirector } from '../director/AnimationDirector';
-import type { SceneStore } from '../director/sceneStore';
+import type { CameraPreset, SceneStore } from '../director/sceneStore';
 import type { GameStore } from '../engine/gameStore';
 import type { PromotionPiece, Square } from '../engine/types';
 import { lessonFor, lessonText } from '../engine/lesson';
@@ -87,8 +87,24 @@ export function choosePromotion({ game, scene }: InputDeps, piece: PromotionPiec
   return game.getState().tryMove({ ...p, promotion: piece }) !== null;
 }
 
-/** Keyboard: Space skips the current sequence, Escape cancels a selection. */
+const KEY_PRESETS: Record<string, CameraPreset> = { '1': 'player', '2': 'isometric', '3': 'top-down', '4': 'cinematic' };
+
+/**
+ * Keyboard: Space skips the current sequence, Escape cancels a selection, M mutes or
+ * unmutes, 1 to 4 pick a camera view.
+ */
 export function handleKey(deps: InputDeps, key: string): boolean {
+  if (key === 'm' || key === 'M') {
+    const s = deps.scene.getState();
+    s.updateSettings({ muted: !s.settings.muted });
+    return true;
+  }
+  const preset = KEY_PRESETS[key];
+  if (preset) {
+    if (deps.scene.getState().screen !== 'game') return false;
+    deps.scene.getState().setCameraPreset(preset);
+    return true;
+  }
   if (key === ' ' || key === 'Spacebar') {
     if (deps.director.isBusy()) deps.director.skipCurrent();
     return true;

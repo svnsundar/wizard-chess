@@ -3,10 +3,31 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#050608" />
+    <meta name="description" content="Wizard's chess with giant enchanted stone statues in a torch-lit dungeon hall." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Wizard Chess</title>
+    <style>
+      /* shown while the game's code downloads; React replaces it */
+      .boot {
+        position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+        background: radial-gradient(ellipse at 50% 60%, #1a1512 0%, #08090c 60%, #050608 100%);
+        color: #cfa864; font-family: 'Cinzel', 'Trajan Pro', Georgia, serif; letter-spacing: 0.18em; font-variant: small-caps;
+      }
+      .boot h1 { margin: 0; font-weight: 600; font-size: clamp(28px, 5vw, 48px); text-shadow: 0 0 24px rgba(240, 160, 70, 0.35); }
+      .boot p { margin: 0; font: 13px/1.4 system-ui, sans-serif; letter-spacing: 0.12em; color: #9aa3b5; animation: boot-pulse 1.8s ease-in-out infinite; }
+      @keyframes boot-pulse { 50% { opacity: 0.35; } }
+      @media (prefers-reduced-motion: reduce) { .boot p { animation: none; } }
+    </style>
   </head>
-  <body>
-    <div id="root"></div>
+  <body style="margin: 0; background: #050608">
+    <div id="root">
+      <div class="boot" data-testid="boot">
+        <h1>Wizard Chess</h1>
+        <p>The statues are stirring…</p>
+      </div>
+    </div>
+    <noscript style="color: #e8e1cf; font-family: sans-serif; padding: 2em; display: block">Wizard Chess needs JavaScript and WebGL.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

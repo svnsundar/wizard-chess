@@ -1,4 +1,6 @@
 import { brownNoise, crackle, hallImpulse, panFor, sliderGain, whiteNoise } from './dsp';
+import { MusicEngine } from './MusicEngine';
+import type { MusicMood } from './music';
 
 export type SoundName =
   | 'footstep'
@@ -49,11 +51,17 @@ export class AudioManager {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
   private musicBus!: GainNode;
+  /** The music's own send into the hall reverb, scaled with the music volume. */
+  private musicSend!: GainNode;
   private sfxBus!: GainNode;
   private reverbIn!: GainNode;
   private noise!: AudioBuffer;
   private volumes = { music: 0.6, sfx: 0.8, muted: false };
   private ambienceStarted = false;
+  private music: MusicEngine | null = null;
+  private musicMood: MusicMood = 'title';
+  /** Suspended because the tab is hidden (not by the browser's autoplay policy). */
+  private hiddenSuspend = false;
   private lastPlayed = new Map<SoundName, number>();
 
   get ready(): boolean {
@@ -68,12 +76,36 @@ export class AudioManager {
     if (!this.ambienceStarted) this.startAmbience();
   }
 
+  /** The music follows the game: title, calm, tension, victory, defeat or hush. */
+  setMusicMood(mood: MusicMood): void {
+    this.musicMood = mood;
+    this.music?.setMood(mood);
+  }
+
+  get currentMusicMood(): MusicMood | null {
+    return this.music?.currentMood ?? null;
+  }
+
+  /** Pause all sound while the tab is hidden, and pick up again when it returns. */
+  setHidden(hidden: boolean): void {
+    if (!this.ctx) return;
+    if (hidden && this.ctx.state === 'running') {
+      this.hiddenSuspend = true;
+      this.music?.stop();
+      void this.ctx.suspend();
+    } else if (!hidden && this.hiddenSuspend) {
+      this.hiddenSuspend = false;
+      void this.ctx.resume().then(() => this.music?.start());
+    }
+  }
+
   setVolumes(v: { music: number; sfx: number; muted: boolean }): void {
     this.volumes = v;
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     this.master.gain.setTargetAtTime(v.muted ? 0 : 1, t, 0.05);
     this.musicBus.gain.setTargetAtTime(sliderGain(v.music) * 0.8, t, 0.05);
+    this.musicSend.gain.setTargetAtTime(sliderGain(v.music) * 0.8, t, 0.05);
     this.sfxBus.gain.setTargetAtTime(sliderGain(v.sfx), t, 0.05);
   }
 
@@ -245,6 +277,8 @@ export class AudioManager {
     const wet = ctx.createGain();
     wet.gain.value = 0.55;
     this.reverbIn.connect(reverb).connect(wet).connect(comp);
+    this.musicSend = ctx.createGain();
+    this.musicSend.connect(this.reverbIn);
 
     this.noise = this.buffer(whiteNoise(ctx.sampleRate * 2));
     this.setVolumes(this.volumes);
@@ -460,21 +494,10 @@ export class AudioManager {
     };
     loop(brownNoise(ctx.sampleRate * 6), this.sfxBus, 0.06, ['lowpass', 220]); // room tone
     loop(crackle(ctx.sampleRate, 5), this.sfxBus, 0.1, ['bandpass', 2600]); // braziers
-    // a slow, barely-there cavern drone on the music bus (Phase 9 adds the choir)
-    for (const [f, detune] of [
-      [55, 0],
-      [55.35, 0],
-      [82.4, -4],
-    ] as const) {
-      const o = ctx.createOscillator();
-      o.type = 'sine';
-      o.frequency.value = f;
-      o.detune.value = detune;
-      const g = ctx.createGain();
-      g.gain.value = 0.018;
-      o.connect(g).connect(this.musicBus);
-      o.start();
-    }
+    // the score: choir pads over a cavern drone, following the game's mood
+    this.music = new MusicEngine(ctx, this.musicBus, this.musicSend);
+    this.music.setMood(this.musicMood);
+    this.music.start();
   }
 }
 

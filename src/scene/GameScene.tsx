@@ -1,6 +1,6 @@
 import { PerformanceMonitor } from '@react-three/drei';
 import { Canvas, useThree } from '@react-three/fiber';
-import { Suspense, useEffect } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import * as THREE from 'three';
 import { Debris } from '../fx/Debris';
 import { Dust } from '../fx/Dust';
@@ -16,6 +16,7 @@ import { LessonPaths } from './LessonPaths';
 import { Lights } from './Lights';
 import { Markers } from './Markers';
 import { PointerInput } from './PointerInput';
+import { PerfStats } from './PerfStats';
 import { PostFX } from './PostFX';
 import { presetPose } from './cameraPresets';
 import { QUALITY, guessQuality, stepQuality } from './quality';
@@ -47,10 +48,15 @@ export function GameScene() {
   const start = presetPose('player', 'w');
   const qualityId = useScene((s) => s.settings.quality);
   const quality = QUALITY[qualityId];
+  // Resolution scales within the quality level's range as the frame rate allows, before
+  // Auto quality steps a whole level up or down.
+  const [dprFactor, setDprFactor] = useState(1);
+  const [lo, hi] = quality.dpr;
+  const dpr = Math.min(hi, Math.round((lo + (hi - lo) * dprFactor) * 4) / 4, typeof window === 'undefined' ? hi : window.devicePixelRatio || 1);
   return (
     <Canvas
       shadows="percentage"
-      dpr={quality.dpr}
+      dpr={Math.max(lo, dpr)}
       camera={{ position: start.position, fov: start.fov, near: 0.1, far: 140 }}
       gl={{ antialias: !quality.post.enabled, powerPreference: 'high-performance', stencil: false }}
       onPointerMissed={() => {
@@ -67,7 +73,16 @@ export function GameScene() {
       }}
     >
       <RendererSettings post={quality.post.enabled} />
-      <PerformanceMonitor ms={500} iterations={8} bounds={() => [38, 75]} flipflops={3} onDecline={() => autoQuality(-1)} onIncline={() => autoQuality(1)} />
+      <PerformanceMonitor
+        ms={500}
+        iterations={8}
+        bounds={() => [38, 75]}
+        flipflops={3}
+        onChange={({ factor }) => setDprFactor(factor)}
+        onDecline={() => autoQuality(-1)}
+        onIncline={() => autoQuality(1)}
+      />
+      <PerfStats />
       <Suspense fallback={null}>
         <Lights quality={quality} />
         <Hall quality={quality} />

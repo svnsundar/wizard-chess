@@ -2,6 +2,27 @@
 
 One short entry per phase, in plain language: what you can now see or do in the game.
 
+## Phase 9: Music, performance and polish
+
+- **Music** that follows the game, all synthesised: a hushed choir over the sleeping
+  hall on the title screen, slow dark choir pads during play (four voices that drift
+  between "ah", "oh" and "oo", over a low bass and the cavern drone, with a distant bell
+  now and then), a low dissonant passage with a slow heartbeat while a king is in check
+  or falling, a rising cadence and bells when you win, a dark falling one when the
+  computer wins, and only the drone after a resignation or draw. The Music slider
+  controls it, and all sound pauses while the tab is hidden.
+- **Graphics quality:** besides stepping between Low, Medium, High and Ultra, Auto now
+  scales the resolution up and down within a level first, so it adapts more smoothly.
+- **Show frame rate** (Settings): a small readout of fps, the slowest frame, the quality
+  level, resolution, draw calls and triangles.
+- The game loads faster on return visits: three.js, React and the other libraries are
+  split into their own files that the browser caches (the debris physics already load
+  in the background after the hall appears).
+- A title card shows while the game loads, a message explains if the browser can't do
+  3D, and the tab has a crown icon.
+- New keys: **M** mutes, **1** to **4** switch camera views. Settings lists every key.
+- A README explaining how to run, play and tune the game.
+
 ## Phase 8: HUD, AI and the title screen
 
 - A title screen: the camera drifts slowly through the hall over the sleeping army, every

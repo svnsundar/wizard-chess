@@ -11,9 +11,11 @@ import { squareToWorld } from './coords';
 export function DebugBridge() {
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
   const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update(): void; enabled: boolean } | null;
   useEffect(() => {
     const api = ((globalThis as Record<string, unknown>).wizardChess ??= {}) as Record<string, unknown>;
+    api.scene = scene;
     api.squareToScreen = (sq: Square, height = 0) => {
       const [x, z] = squareToWorld(sq);
       const v = new THREE.Vector3(x, height, z).project(camera);
@@ -28,6 +30,6 @@ export function DebugBridge() {
       camera.lookAt(...target);
       controls?.update();
     };
-  }, [camera, gl, controls]);
+  }, [camera, gl, controls, scene]);
   return null;
 }

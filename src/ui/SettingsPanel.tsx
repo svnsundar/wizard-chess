@@ -63,6 +63,7 @@ export function SettingsPanel() {
             );
           })}
         </div>
+        <Toggle checked={s.showFps} onChange={(v) => update({ showFps: v })} label="Show frame rate" hint="A small readout in the corner, for tuning the quality level" testId="show-fps" />
         <Toggle checked={s.cinematicCaptures} onChange={(v) => update({ cinematicCaptures: v })} label="Cinematic captures" hint="Cut to a low, close angle when a piece is taken" testId="cinematic" />
 
         <div className="settings-section">Sound</div>
@@ -85,6 +86,11 @@ export function SettingsPanel() {
           hint={speechSupported() ? 'Say “knight to f3”, “e4”, “castle kingside”, “undo” or “hint”' : 'Not supported in this browser (try Chrome or Edge)'}
           testId="voice"
         />
+
+        <div className="settings-section">Keys</div>
+        <p className="settings-keys">
+          <kbd>Space</kbd> skip the animation · <kbd>Esc</kbd> put the piece down · <kbd>M</kbd> mute · <kbd>1</kbd>–<kbd>4</kbd> camera views · right-click a piece to see how it moves
+        </p>
 
         <div className="settings-actions">
           {screen === 'game' && (

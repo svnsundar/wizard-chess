@@ -1,17 +1,34 @@
 import type { SceneStore } from '../director/sceneStore';
+import type { GameStore } from '../engine/gameStore';
 import { fxBus } from '../fx/fxBus';
 import { audio } from './AudioManager';
+import { musicMoodFor } from './music';
 
-/** Turn fx events into sounds and keep the buses in step with the settings. */
-export function bindAudio(scene: SceneStore): () => void {
+/**
+ * Turn fx events into sounds, keep the buses in step with the settings, and let the
+ * music follow the game (title, calm play, check, the ending).
+ */
+export function bindAudio(scene: SceneStore, game: GameStore): () => void {
   const apply = () => {
     const s = scene.getState().settings;
     audio.setVolumes({ music: s.musicVolume, sfx: s.sfxVolume, muted: s.muted });
   };
   apply();
+  const mood = () => {
+    const sc = scene.getState();
+    const g = game.getState();
+    audio.setMusicMood(
+      musicMoodFor({ screen: sc.screen, ending: sc.ending, inCheck: g.status.inCheck, result: g.result, mode: g.mode, humanColor: g.humanColor }),
+    );
+  };
+  mood();
   const offScene = scene.subscribe((s, prev) => {
     if (s.settings !== prev.settings) apply();
+    if (s.screen !== prev.screen || s.ending !== prev.ending) mood();
   });
+  const offGame = game.subscribe(mood);
+  const onVisibility = () => audio.setHidden(document.hidden);
+  document.addEventListener('visibilitychange', onVisibility);
   const offFx = fxBus.subscribe((e) => {
     switch (e.type) {
       case 'footfall':
@@ -91,7 +108,9 @@ export function bindAudio(scene: SceneStore): () => void {
   window.addEventListener('keydown', unlock);
   return () => {
     offScene();
+    offGame();
     offFx();
+    document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener('pointerdown', unlock);
     window.removeEventListener('keydown', unlock);
   };
