@@ -8,6 +8,7 @@ import { audio } from './audio/AudioManager';
 import { bindAudio } from './audio/bindAudio';
 import { installSequences } from './director/choreo/sequences';
 import { bindShake } from './fx/bindFx';
+import { fxBus } from './fx/fxBus';
 import { director, gameStore, sceneStore } from './runtime';
 import './ui/hud.css';
 
@@ -16,7 +17,7 @@ bindShake();
 bindAudio(sceneStore);
 
 // Expose the stores for debugging in the browser console (and for automated checks).
-Object.assign(globalThis, { wizardChess: { gameStore, sceneStore, director, assets, gsap, audio } });
+Object.assign(globalThis, { wizardChess: { gameStore, sceneStore, director, assets, gsap, audio, fxBus } });
 
 const gallery = new URLSearchParams(location.search).has('gallery');
 

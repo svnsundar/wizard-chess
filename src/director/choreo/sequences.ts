@@ -1,14 +1,22 @@
 import gsap from 'gsap';
 import { fxBus } from '../../fx/fxBus';
 import type { AnimationDirector, PhaseContext } from '../AnimationDirector';
+import type { Color, PieceType, Square } from '../../engine/types';
+import { squareToWorld, worldToSquare } from '../../scene/coords';
+import { addStrike, approachPoint, FORWARD_LEAN, knockbackPath, STRIKE_GAP, type StrikeInfo, type XZ } from './capture';
 import { angleDelta, planTravel, strideRock, yawToward, type TravelPlan } from './gait';
-import { facing, poses, takePose, type Pose } from './poses';
+import { facing, hidden, poses, takePose, type Pose } from './poses';
 
 /**
  * The movement choreography: every director phase drives a GSAP timeline on the
  * statue's pose. Timelines run at the director's speed, jump to their end when the
- * sequence is skipped, and are bypassed entirely in instant mode. Captures beyond a
- * simple sink, castling flourishes and endings arrive in Phases 6 and 7.
+ * sequence is skipped, and are bypassed entirely in instant mode.
+ *
+ * Captures: the attacker stops one step short, the defender braces, the attacker's
+ * own blow lands (hit-stop, shake, sparks, crunch), then the defender either shatters
+ * into physics rubble or is knocked back, dragged off the board edge and breaks apart
+ * in the dark. The attacker then strides into the square. Castling flourishes and
+ * endings arrive in Phase 7.
  */
 
 /** Timings in seconds at speed 1. */
@@ -21,13 +29,39 @@ export const TIMING = {
   rear: 0.24,
   settle: 0.32,
   turnBack: 0.36,
-  sink: 0.32,
+  brace: 0.24,
+  hitStop: 80,
+  recover: 0.42,
+  /** Pause after a shatter so the rubble visibly flies before the attacker moves in. */
+  shatterHold: 0.62,
+  topple: 0.36,
+  claimTurn: 0.2,
 };
+
+/** Eye glow of an attacker in full fury, and of a defender bracing. */
+export const ATTACK_GLOW = 3.1;
+export const BRACE_GLOW = 2.3;
+
+interface CaptureState {
+  victimId: string;
+  victimColor: Color;
+  victimType: PieceType;
+  victimSquare: Square;
+  victimAt: XZ;
+  victimPose: Pose | null;
+  /** Where the attacker stops to strike. */
+  approach: XZ;
+  strike: StrikeInfo | null;
+}
 
 interface Active {
   moverId: string;
+  piece: PieceType;
+  color: Color;
   pose: Pose;
-  plan: TravelPlan;
+  /** null when a capture is delivered from where the attacker stands. */
+  plan: TravelPlan | null;
+  capture: CaptureState | null;
   rookId: string | null;
   rookPose: Pose | null;
   rookPlan: TravelPlan | null;
@@ -63,6 +97,10 @@ function play(ctx: PhaseContext, tl: gsap.core.Timeline, finalize: () => void): 
 
 const timeline = () => gsap.timeline({ paused: true });
 
+/** A knight rearing (nose up) and landing on its forehooves (nose down). */
+const REAR = -FORWARD_LEAN * 0.38;
+const LAND = FORWARD_LEAN * 0.24;
+
 export function installSequences(director: AnimationDirector): () => void {
   let active: Active | null = null;
 
@@ -75,14 +113,43 @@ export function installSequences(director: AnimationDirector): () => void {
       const actor = ctx.model.get(ctx.moverId);
       if (!actor) return;
       const pose = takePose(ctx.moverId, m.from, actor.color);
-      const plan = planTravel(m.piece, m.from, m.to);
+      let plan: TravelPlan | null = planTravel(m.piece, m.from, m.to);
+      let capture: CaptureState | null = null;
+      const victim = ctx.victimId ? ctx.model.get(ctx.victimId) : undefined;
+      if (victim && m.capturedSquare) {
+        const [vx, vz] = squareToWorld(m.capturedSquare);
+        const [sx, sz] = squareToWorld(m.from);
+        const ap = approachPoint({ x: sx, z: sz }, { x: vx, z: vz }, STRIKE_GAP[m.piece]);
+        plan = ap.travel > 0 ? planTravel(m.piece, m.from, m.to, { end: ap }) : null;
+        capture = {
+          victimId: victim.id,
+          victimColor: victim.color,
+          victimType: victim.type,
+          victimSquare: m.capturedSquare,
+          victimAt: { x: vx, z: vz },
+          victimPose: null,
+          approach: { x: ap.x, z: ap.z },
+          strike: null,
+        };
+      }
       let rookPose: Pose | null = null;
       let rookPlan: TravelPlan | null = null;
       if (ctx.rookId && m.rookMove) {
         rookPose = takePose(ctx.rookId, m.rookMove.from, actor.color);
         rookPlan = planTravel('r', m.rookMove.from, m.rookMove.to);
       }
-      active = { moverId: ctx.moverId, pose, plan, rookId: ctx.rookId, rookPose, rookPlan, restYaw: facing(actor.color) };
+      active = {
+        moverId: ctx.moverId,
+        piece: m.piece,
+        color: actor.color,
+        pose,
+        plan,
+        capture,
+        rookId: ctx.rookId,
+        rookPose,
+        rookPlan,
+        restYaw: facing(actor.color),
+      };
       // AI pieces (not picked up by hand) rise off their plinth first
       if (pose.y < 0.1) {
         fxBus.emit({ type: 'lift', x: pose.x, z: pose.z });
@@ -109,7 +176,7 @@ export function installSequences(director: AnimationDirector): () => void {
       const a = active;
       if (!a) return;
       const p = a.pose;
-      const end = a.plan.at(1);
+      const end = a.capture ? a.capture.victimAt : a.plan!.at(1);
       const target = yawToward(p.x, p.z, end.x, end.z);
       const delta = angleDelta(p.yaw, target);
       const tl = timeline();
@@ -124,11 +191,12 @@ export function installSequences(director: AnimationDirector): () => void {
         tl.to(r, { yaw: r.yaw + rd, duration: TIMING.turnBase + Math.abs(rd) * TIMING.turnPerRadian, ease: 'power3.inOut' }, 0);
       }
       // the knight rears before it leaps
-      if (a.plan.gait === 'leap') tl.to(p, { pitch: -0.38, y: p.y + 0.05, duration: TIMING.rear, ease: 'power2.out' });
+      const leap = a.plan?.gait === 'leap';
+      if (leap) tl.to(p, { pitch: REAR, y: p.y + 0.05, duration: TIMING.rear, ease: 'power2.out' });
       if (tl.duration() === 0) return;
       return play(ctx, tl, () => {
         p.yaw = p.yaw + delta;
-        if (a.plan.gait === 'leap') p.pitch = -0.38;
+        if (leap) p.pitch = REAR;
       });
     }),
 
@@ -138,18 +206,202 @@ export function installSequences(director: AnimationDirector): () => void {
       if (!a) return;
       const tl = timeline();
       const finals: (() => void)[] = [];
-      addTravel(tl, a.pose, a.plan, 0, finals);
+      if (a.plan) {
+        a.pose.clip = 'walk';
+        addTravel(tl, a.pose, a.plan, 0, finals);
+      }
+      else if (!a.rookPlan) return;
       if (a.rookPose && a.rookPlan) addTravel(tl, a.rookPose, a.rookPlan, 0.05, finals);
       return play(ctx, tl, () => finals.forEach((f) => f()));
     }),
 
-    // ---------------------------------------------------------------- simple capture (Phase 6 replaces)
-    director.on('impact', (ctx) => {
-      if (ctx.instant || !ctx.victimId || !ctx.move.capturedSquare || !ctx.move.captured) return;
-      const v = takePose(ctx.victimId, ctx.move.capturedSquare, ctx.move.captured.color);
-      fxBus.emit({ type: 'sink', x: v.x, z: v.z });
-      const tl = timeline().to(v, { y: -0.75, pitch: 0.5, duration: TIMING.sink, ease: 'power2.in' });
-      return play(ctx, tl, () => (v.y = -0.75));
+    // ---------------------------------------------------------------- brace
+    director.on('brace', (ctx) => {
+      const a = active;
+      const c = a?.capture;
+      if (!a || !c || ctx.instant) return;
+      const p = a.pose;
+      const v = takePose(c.victimId, c.victimSquare, c.victimColor);
+      c.victimPose = v;
+      p.glow = ATTACK_GLOW;
+      v.glow = BRACE_GLOW;
+      fxBus.emit({ type: 'brace', x: v.x, z: v.z });
+      const tl = timeline();
+      // the attacker squares up to its victim, steadying after its approach
+      const face = p.yaw + angleDelta(p.yaw, yawToward(p.x, p.z, v.x, v.z));
+      tl.to(p, { yaw: face, pitch: 0, roll: 0, y: 0, duration: TIMING.brace, ease: 'power2.out' }, 0);
+      // the defender turns to meet it and plants its feet
+      const vFace = v.yaw + angleDelta(v.yaw, yawToward(v.x, v.z, p.x, p.z));
+      tl.to(v, { yaw: vFace, duration: TIMING.brace, ease: 'power2.inOut' }, 0);
+      tl.to(v, { y: -0.025, pitch: FORWARD_LEAN * 0.07, duration: TIMING.brace * 0.6, ease: 'power2.out' }, TIMING.brace * 0.4);
+      return play(ctx, tl, () => {
+        p.yaw = face;
+        p.pitch = p.roll = p.y = 0;
+        v.yaw = vFace;
+      });
+    }),
+
+    // ---------------------------------------------------------------- strike
+    director.on('strike', (ctx) => {
+      const a = active;
+      const c = a?.capture;
+      if (!a || !c || ctx.instant) return;
+      const tl = timeline();
+      a.pose.clip = 'attack';
+      c.strike = addStrike(tl, a.piece, a.color, a.pose);
+      return play(ctx, tl, () => {});
+    }),
+
+    // ---------------------------------------------------------------- impact
+    director.on('impact', async (ctx) => {
+      const a = active;
+      const c = a?.capture;
+      if (!a || !c || ctx.instant) return;
+      const s = c.strike ?? { kind: 'stone' as const, power: 1, hitHeight: 0.8, contact: 0 };
+      const d = unit(c.victimAt.x - c.approach.x, c.victimAt.z - c.approach.z);
+      fxBus.emit({ type: 'impact', x: c.victimAt.x - d.x * 0.25, y: s.hitHeight, z: c.victimAt.z - d.z * 0.25, dirX: d.x, dirZ: d.z, power: s.power, kind: s.kind });
+      if (s.kind === 'magic') fxBus.emit({ type: 'shockwave', x: c.victimAt.x - d.x * 0.3, z: c.victimAt.z - d.z * 0.3, color: a.color });
+      // hit-stop: everything holds for a beat as the blow lands
+      fxBus.emit({ type: 'hitstop', ms: TIMING.hitStop / ctx.speed });
+      await ctx.wait(TIMING.hitStop);
+      // the defender reels from the blow
+      const v = c.victimPose;
+      if (v) v.clip = 'hit';
+      if (v && !ctx.isSkipped()) {
+        const tl = timeline().to(v, { pitch: -FORWARD_LEAN * 0.16, y: 0.02, duration: 0.07, ease: 'power3.out' });
+        await play(ctx, tl, () => {});
+      }
+    }),
+
+    // ---------------------------------------------------------------- shatter
+    director.on('shatter', (ctx) => {
+      const a = active;
+      const c = a?.capture;
+      if (!a || !c) return;
+      if (ctx.instant) {
+        hidden.add(c.victimId);
+        return;
+      }
+      const v = c.victimPose ?? takePose(c.victimId, c.victimSquare, c.victimColor);
+      const d = unit(c.victimAt.x - c.approach.x, c.victimAt.z - c.approach.z);
+      fxBus.emit({
+        type: 'shatter',
+        x: v.x,
+        z: v.z,
+        color: c.victimColor,
+        piece: c.victimType,
+        pose: { ...v },
+        dirX: d.x,
+        dirZ: d.z,
+        power: c.strike?.power ?? 1,
+        hitY: c.strike?.hitHeight ?? 0.8,
+        far: false,
+      });
+      hidden.add(c.victimId);
+      const tl = timeline();
+      addRecover(tl, a.pose, c, 0.08);
+      tl.to({}, { duration: Math.max(0, TIMING.shatterHold - tl.duration()) });
+      return play(ctx, tl, () => recoverFinal(a.pose, c));
+    }),
+
+    // ---------------------------------------------------------------- knockback
+    director.on('knockback', (ctx) => {
+      const a = active;
+      const c = a?.capture;
+      if (!a || !c) return;
+      if (ctx.instant) {
+        hidden.add(c.victimId);
+        return;
+      }
+      const v = c.victimPose ?? takePose(c.victimId, c.victimSquare, c.victimColor);
+      const mover = a.moverId;
+      const path = knockbackPath(c.victimAt, c.approach, (x, z) => {
+        const sq = worldToSquare(x, z);
+        const o = sq ? ctx.model.at(sq) : undefined;
+        return !!o && o.id !== c.victimId && o.id !== mover;
+      });
+      const d = path.dir;
+      v.clip = 'die';
+      const tl = timeline();
+      addRecover(tl, a.pose, c, 0.1);
+
+      // topple: the statue swings round so the blow lands on its front, and goes over backwards
+      const backTo = v.yaw + angleDelta(v.yaw, yawToward(0, 0, -d.x, -d.z));
+      tl.call(() => fxBus.emit({ type: 'topple', x: v.x, z: v.z }), [], 0);
+      tl.to(v, { yaw: backTo, duration: 0.12, ease: 'power2.out' }, 0);
+      tl.to(v, { pitch: -FORWARD_LEAN * 1.42, duration: TIMING.topple, ease: 'power2.in' }, 0);
+      tl.to(v, { x: v.x + d.x * 0.45, z: v.z + d.z * 0.45, duration: TIMING.topple, ease: 'power1.out' }, 0);
+      tl.to(v, { y: 0.14, duration: TIMING.topple * 0.45, ease: 'power2.out' }, 0);
+      tl.to(v, { y: 0, duration: TIMING.topple * 0.55, ease: 'power2.in' }, TIMING.topple * 0.45);
+
+      // drag: scraped along on its back toward the edge of the board
+      const slide = Math.max(0.1, path.length - 0.45);
+      const dragTime = 0.32 + slide * 0.085;
+      const t1 = TIMING.topple;
+      tl.call(() => fxBus.emit({ type: 'drag', x: v.x, z: v.z, duration: dragTime / ctx.speed }), [], t1);
+      tl.to(v, { x: path.exit.x - d.x * 0.05, z: path.exit.z - d.z * 0.05, duration: dragTime, ease: 'power1.out' }, t1);
+      tl.to(v, { roll: 0.12, duration: dragTime, ease: 'sine.inOut' }, t1);
+      for (let k = 0.04; k < dragTime; k += 0.09) tl.call(() => fxBus.emit({ type: 'trail', x: v.x, z: v.z }), [], t1 + k);
+
+      // fall: over the edge and down into the dark, breaking apart
+      const t2 = t1 + dragTime;
+      const fallTime = 0.36;
+      tl.to(v, { x: path.exit.x + d.x * 0.6, z: path.exit.z + d.z * 0.6, duration: fallTime, ease: 'none' }, t2);
+      tl.to(v, { y: -0.62, pitch: -FORWARD_LEAN * 2.3, duration: fallTime, ease: 'power2.in' }, t2);
+      tl.call(
+        () => {
+          fxBus.emit({ type: 'fall', x: v.x, z: v.z });
+          fxBus.emit({
+            type: 'shatter',
+            x: v.x,
+            z: v.z,
+            color: c.victimColor,
+            piece: c.victimType,
+            pose: { ...v },
+            dirX: d.x,
+            dirZ: d.z,
+            power: 0.45,
+            hitY: -0.3,
+            far: true,
+          });
+          hidden.add(c.victimId);
+        },
+        [],
+        t2 + fallTime,
+      );
+      tl.to({}, { duration: 0.2 }, t2 + fallTime);
+      return play(ctx, tl, () => {
+        hidden.add(c.victimId);
+        recoverFinal(a.pose, c);
+      });
+    }),
+
+    // ---------------------------------------------------------------- claim
+    director.on('claim', (ctx) => {
+      const a = active;
+      const c = a?.capture;
+      if (!a || !c || ctx.instant) return;
+      // the attacker strides into the square it has won
+      const p = a.pose;
+      const [tx, tz] = squareToWorld(ctx.move.to);
+      const dist = Math.hypot(tx - p.x, tz - p.z);
+      if (dist < 0.03) return;
+      const tl = timeline();
+      const face = p.yaw + angleDelta(p.yaw, yawToward(p.x, p.z, tx, tz));
+      let at = 0;
+      if (Math.abs(face - p.yaw) > 0.05) {
+        tl.to(p, { yaw: face, duration: TIMING.claimTurn, ease: 'power2.inOut' }, 0);
+        at = TIMING.claimTurn * 0.7;
+      }
+      // a knight walks its horse in rather than leaping again
+      const plan = planTravel(a.piece === 'n' ? 'k' : a.piece, ctx.move.from, ctx.move.to, { start: { x: p.x, z: p.z } });
+      const finals: (() => void)[] = [];
+      p.clip = 'walk';
+      addTravel(tl, p, plan, at, finals);
+      return play(ctx, tl, () => {
+        p.yaw = face;
+        finals.forEach((f) => f());
+      });
     }),
 
     // ---------------------------------------------------------------- settle
@@ -167,6 +419,8 @@ export function installSequences(director: AnimationDirector): () => void {
           tl.to(p, { yaw: p.yaw + back, duration: TIMING.turnBack * (0.5 + Math.abs(back) / Math.PI), ease: 'power2.inOut' }, at + TIMING.settle * 0.5);
         }
       };
+      a.pose.glow = undefined;
+      a.pose.clip = undefined;
       settle(a.pose, 0);
       if (a.rookPose) settle(a.rookPose, 0.05);
       const release = () => {
@@ -180,6 +434,7 @@ export function installSequences(director: AnimationDirector): () => void {
     director.subscribe((e) => {
       if (e.type === 'sequence-end') {
         poses.clear();
+        hidden.clear();
         active = null;
       }
     }),
@@ -217,7 +472,7 @@ function addTravel(tl: gsap.core.Timeline, p: Pose, plan: TravelPlan, at: number
           p.z = q.z;
           p.y = q.y + baseY(prog.t);
           // nose up as it springs, pitching forward to land on the forehooves
-          p.pitch = -0.38 + 0.62 * prog.t;
+          p.pitch = REAR + (LAND - REAR) * prog.t;
         },
       },
       at,
@@ -289,6 +544,24 @@ function addTravel(tl: gsap.core.Timeline, p: Pose, plan: TravelPlan, at: number
       at + f * seconds,
     );
   });
+}
+
+/** The attacker draws back from its blow to where it stood to strike, facing its victim. */
+function addRecover(tl: gsap.core.Timeline, p: Pose, c: CaptureState, at: number) {
+  const yaw = p.yaw + angleDelta(p.yaw, yawToward(c.approach.x, c.approach.z, c.victimAt.x, c.victimAt.z));
+  tl.to(p, { x: c.approach.x, z: c.approach.z, y: 0, pitch: 0, roll: 0, yaw, duration: TIMING.recover, ease: 'power2.inOut' }, at);
+}
+
+function recoverFinal(p: Pose, c: CaptureState) {
+  p.x = c.approach.x;
+  p.z = c.approach.z;
+  p.y = p.pitch = p.roll = 0;
+  p.yaw = p.yaw + angleDelta(p.yaw, yawToward(c.approach.x, c.approach.z, c.victimAt.x, c.victimAt.z));
+}
+
+function unit(x: number, z: number): XZ {
+  const l = Math.hypot(x, z) || 1;
+  return { x: x / l, z: z / l };
 }
 
 function smoothstep(a: number, b: number, x: number): number {

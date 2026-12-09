@@ -1,6 +1,25 @@
 import { brownNoise, crackle, hallImpulse, panFor, sliderGain, whiteNoise } from './dsp';
 
-export type SoundName = 'footstep' | 'stomp' | 'land' | 'scrape' | 'grind' | 'lift' | 'sift' | 'sink' | 'hover';
+export type SoundName =
+  | 'footstep'
+  | 'stomp'
+  | 'land'
+  | 'scrape'
+  | 'grind'
+  | 'lift'
+  | 'sift'
+  | 'sink'
+  | 'hover'
+  // captures
+  | 'swing'
+  | 'impact-metal'
+  | 'impact-stone'
+  | 'impact-magic'
+  | 'graze'
+  | 'charge'
+  | 'shatter'
+  | 'topple'
+  | 'fall';
 
 export interface PlayOpts {
   /** Board x position for stereo panning. */
@@ -100,6 +119,57 @@ export class AudioManager {
         this.thump(out, t, 60, 28, 0.55, 0.7);
         this.burst(out, t, 'lowpass', 320, 0.7, 0.6, 0.4, 0.05);
         this.debris(out, t, 6, 0.06);
+        break;
+      case 'swing':
+        // air torn by a heavy weapon: a band of noise sweeping down
+        this.whoosh(out, t, 0.22 + a * 0.14, a > 1 ? 0.3 : 0.2);
+        break;
+      case 'impact-metal':
+        // iron on stone: a deep crunch under a ringing, inharmonic clang
+        this.thump(out, t, 110, 38, 0.5, 1.0 * a);
+        this.burst(out, t, 'lowpass', 900, 0.7, 0.35, 0.7 * a);
+        this.ring(out, t, 420 + Math.random() * 60, [1, 2.76, 5.4, 8.93], 1.1, 0.16 * a);
+        this.debris(out, t + 0.02, 12, 0.09);
+        break;
+      case 'impact-stone':
+        // stone on stone: a heavy, dull crunch
+        this.thump(out, t, 74, 26, 0.7, 1.1 * a);
+        this.burst(out, t, 'lowpass', 260, 0.8, 0.9, 0.8 * a);
+        this.burst(out, t, 'bandpass', 1400, 0.9, 0.3, 0.45 * a);
+        this.debris(out, t + 0.02, 16, 0.1);
+        break;
+      case 'impact-magic':
+        // the crozier's slam: a boom and a shimmering bell of light
+        this.thump(out, t, 64, 22, 0.9, 1.1 * a);
+        this.burst(out, t, 'lowpass', 220, 0.7, 1.1, 0.6 * a);
+        this.ring(out, t, 660, [1, 1.5, 2.0, 3.01, 4.2], 2.2, 0.09 * a);
+        this.debris(out, t + 0.03, 8, 0.06);
+        break;
+      case 'graze':
+        this.ring(out, t, 880, [1, 2.4, 4.1], 0.5, 0.08);
+        this.burst(out, t, 'highpass', 3000, 0.7, 0.12, 0.15, 0.002);
+        break;
+      case 'charge':
+        this.ring(out, t, 330, [1, 1.5, 2.0], 0.9, 0.03, 0.25);
+        break;
+      case 'shatter':
+        // the statue gives way: a crack, a roar of crumbling stone, then rubble raining down
+        this.burst(out, t, 'bandpass', 2200, 1.2, 0.08, 0.7, 0.001);
+        this.burst(out, t + 0.02, 'lowpass', 700, 0.7, 1.3, 0.75 * a, 0.03);
+        this.thump(out, t + 0.03, 58, 24, 0.8, 0.8 * a);
+        this.debris(out, t + 0.05, 34, 0.11);
+        this.debris(out, t + 0.5, 18, 0.07);
+        break;
+      case 'topple':
+        this.grind(out, t, 0.32, 0.32, 240);
+        this.thump(out, t + 0.3, 70, 30, 0.5, 0.9);
+        this.debris(out, t + 0.32, 8, 0.07);
+        break;
+      case 'fall':
+        // somewhere below in the dark: a muffled crash
+        this.thump(out, t + 0.08, 52, 22, 0.9, 0.6);
+        this.burst(out, t + 0.08, 'lowpass', 380, 0.7, 1.4, 0.45, 0.04);
+        this.debris(out, t + 0.12, 20, 0.05);
         break;
     }
   }
@@ -239,6 +309,44 @@ export class AudioManager {
     lfo.start(t);
     src.stop(t + dur + 0.05);
     lfo.stop(t + dur + 0.05);
+  }
+
+  /** A metallic resonator: decaying partials at inharmonic ratios (a clang or a bell). */
+  private ring(out: AudioNode, t: number, f0: number, ratios: number[], dur: number, gain: number, attack = 0.002) {
+    const ctx = this.ctx!;
+    ratios.forEach((r, i) => {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = f0 * r;
+      const g = ctx.createGain();
+      const d = dur / (1 + i * 0.45); // higher partials die first
+      const peak = gain / (1 + i * 0.6);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(peak, t + attack);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(g).connect(out);
+      o.start(t);
+      o.stop(t + d + 0.05);
+    });
+  }
+
+  /** Air displaced by a swing: band-passed noise sweeping downward. */
+  private whoosh(out: AudioNode, t: number, dur: number, gain: number) {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 1.6;
+    f.frequency.setValueAtTime(1800, t);
+    f.frequency.exponentialRampToValueAtTime(320, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + dur * 0.55);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f).connect(g).connect(out);
+    src.start(t, Math.random() * 1.5);
+    src.stop(t + dur + 0.05);
   }
 
   /** A short low grind (turning on a plinth, shifting weight). */

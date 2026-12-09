@@ -9,6 +9,10 @@ export interface Pose {
   yaw: number;
   pitch: number;
   roll: number;
+  /** Eye glow override while driven (attacking, bracing). */
+  glow?: number;
+  /** Animation clip a real model should play meanwhile (walk / attack / hit / die). */
+  clip?: 'walk' | 'attack' | 'hit' | 'die';
 }
 
 /**
@@ -16,6 +20,9 @@ export interface Pose {
  * the renderer shows exactly that; otherwise it eases the statue to rest on its square.
  */
 export const poses = new Map<string, Pose>();
+
+/** Statues that have broken apart or fallen away this sequence: no longer drawn. */
+export const hidden = new Set<string>();
 
 /** Where every statue was actually drawn last frame (written by the renderer). */
 export const drawn = new Map<string, Pose>();

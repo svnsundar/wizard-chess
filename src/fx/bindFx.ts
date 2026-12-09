@@ -1,8 +1,9 @@
 import { fxBus } from './fxBus';
+import { hitStop } from './hitStop';
 import { shake } from './shake';
 
 /** How hard each kind of impact shakes the camera and the board. */
-export const SHAKE = { footfall: 0.12, stomp: 0.36, stompTremor: 0.7, land: 0.55, sink: 0.22 };
+export const SHAKE = { footfall: 0.12, stomp: 0.36, stompTremor: 0.7, land: 0.55, sink: 0.22, impact: 0.5, shatter: 0.25, topple: 0.3, fall: 0.18 };
 
 export function bindShake(): () => void {
   return fxBus.subscribe((e) => {
@@ -20,6 +21,22 @@ export function bindShake(): () => void {
         break;
       case 'sink':
         shake.add(SHAKE.sink);
+        break;
+      case 'impact':
+        shake.add(SHAKE.impact * e.power);
+        shake.tremble(0.3 * e.power);
+        break;
+      case 'shatter':
+        if (!e.far) shake.add(SHAKE.shatter);
+        break;
+      case 'topple':
+        shake.add(SHAKE.topple);
+        break;
+      case 'fall':
+        shake.add(SHAKE.fall);
+        break;
+      case 'hitstop':
+        hitStop.trigger(e.ms);
         break;
     }
   });

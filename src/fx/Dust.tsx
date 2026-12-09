@@ -2,6 +2,7 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { fxBus, type FxEvent } from './fxBus';
+import { hitStop } from './hitStop';
 
 /**
  * Pooled dust particles. Emission comes from fx events; particles drift, spread, slow
@@ -184,13 +185,32 @@ export function Dust({ capacity = 1400 }: { capacity?: number }) {
           case 'sink':
             pool.emit('burst', e.x, e.z, { amount: 0.5 });
             break;
+          case 'brace':
+            pool.emit('puff', e.x, e.z, { amount: 0.4 });
+            break;
+          case 'impact':
+            pool.emit('puff', e.x, e.z, { amount: 0.6 * e.power });
+            pool.emit('sift', e.x, e.z, { y: e.y + 0.3, amount: 0.8 });
+            break;
+          case 'shatter':
+            if (!e.far) {
+              pool.emit('burst', e.x, e.z, { amount: 0.6 });
+              pool.emit('sift', e.x, e.z, { y: 1.2, amount: 1.2 });
+            }
+            break;
+          case 'shockwave':
+            pool.emit('ring', e.x, e.z, { amount: 1.2 });
+            break;
+          case 'topple':
+            pool.emit('puff', e.x, e.z, { amount: 1.2 });
+            break;
         }
       }),
     [pool],
   );
 
   useFrame(({ gl }, dt) => {
-    pool.update(Math.min(dt, 0.05));
+    pool.update(Math.min(dt, 0.05) * hitStop.scale());
     material.uniforms.uScale!.value = gl.domElement.height * 0.42;
     for (const name of ['position', 'aAlpha', 'aSize']) geometry.getAttribute(name).needsUpdate = true;
   });

@@ -73,8 +73,11 @@ describe('movement choreography', () => {
     events.length = 0;
     const id = director.model.at('f1')!.id;
     const s = sample(id);
+    // finer time steps, so the last sample lands near the end of the turn back even under load
+    gsap.globalTimeline.timeScale(4);
     play('Bc4');
     await director.whenIdle();
+    gsap.globalTimeline.timeScale(20);
     s.stop();
     off();
     expect(events.some((e) => e.type === 'turn')).toBe(true);

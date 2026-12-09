@@ -2,7 +2,8 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { Actor } from '../director/SceneModel';
-import { drawn, facing, poses } from '../director/choreo/poses';
+import { drawn, facing, hidden, poses } from '../director/choreo/poses';
+import { hitStop } from '../fx/hitStop';
 import { director, gameStore, sceneStore } from '../runtime';
 import { shake } from '../fx/shake';
 import { squareToWorld } from '../scene/coords';
@@ -52,6 +53,7 @@ function Piece({ actor }: { actor: Actor }) {
   const selected = useRef(false);
   const lit = useRef(false);
   const glow = useRef(GLOW.rest);
+  const clip = useRef<string | undefined>(undefined);
 
   useEffect(
     () =>
@@ -64,9 +66,15 @@ function Piece({ actor }: { actor: Actor }) {
 
   useEffect(() => () => void drawn.delete(actor.id), [actor.id]);
 
-  useFrame((_, dt) => {
+  useFrame((_, frameDt) => {
     const g = ref.current;
     if (!g) return;
+    const dt = frameDt * hitStop.scale();
+    // broken apart or fallen off the board: the rubble has taken its place
+    const gone = hidden.has(actor.id);
+    g.visible = !gone;
+    if (blobRef.current) blobRef.current.visible = !gone;
+    if (gone) return;
     g.rotation.order = 'YXZ'; // turn, then lean forward/back, then rock side to side
     const t = performance.now();
     const pose = poses.get(actor.id);
@@ -98,19 +106,25 @@ function Piece({ actor }: { actor: Actor }) {
       blob.position.set(g.position.x, 0.004, g.position.z);
       const lift = Math.max(0, g.position.y);
       blob.scale.setScalar(1 + lift * 0.5);
-      blob.visible = g.position.y > -0.3;
+      blob.visible = g.position.y > -0.3 && Math.abs(g.position.x) < 5.7 && Math.abs(g.position.z) < 5.7;
       (blob.material as THREE.MeshBasicMaterial).opacity = 0.9 / (1 + lift * 2.5);
     }
     // Eyes and gems brighten when hovered, selected, moving, or when the king is in check.
     const st = gameStore.getState().status;
     const inCheck = actor.type === 'k' && st.inCheck && st.turn === actor.color && !sceneStore.getState().animating;
     let want = GLOW.rest;
-    if (pose && pose.y > -0.2) want = GLOW.moving;
+    if (pose?.glow !== undefined) want = pose.glow;
+    else if (pose && pose.y > -0.2) want = GLOW.moving;
     else if (selected.current) want = GLOW.selected;
     else if (lit.current) want = GLOW.hover;
     if (inCheck) want = GLOW.check * (0.8 + 0.2 * Math.sin(t / 120));
     glow.current += (want - glow.current) * (1 - Math.exp(-dt * 10));
     instance.setGlow(glow.current);
+    // real models with animation clips act out what the choreography is doing
+    if (pose?.clip !== clip.current) {
+      clip.current = pose?.clip;
+      instance.play(pose?.clip ?? 'idle', { loop: !pose?.clip || pose.clip === 'walk' });
+    }
     instance.update(dt);
   });
 

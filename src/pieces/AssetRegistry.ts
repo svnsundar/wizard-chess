@@ -6,6 +6,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { Color, PieceType } from '../engine/types';
 import { applyBoxUV } from '../scene/textures/canvasMaps';
+import { chunksFromObject, fractureParts, partsFromObject, type Chunk } from './fracture';
 import { sideMaterials } from './materials';
 import { buildPiece, type PieceGeometry } from './sculpt/pieces';
 
@@ -49,9 +50,28 @@ export interface PieceTemplate {
   source: 'procedural' | 'glb';
   height: number;
   clips: THREE.AnimationClip[];
-  /** Pre-split model for shattering (Phase 6 generates one when this is null). */
+  /** Pre-split model for shattering (when null, `chunks()` splits the model itself). */
   fractured: THREE.Object3D | null;
   instantiate(): PieceInstance;
+  /** The statue broken into 20–40 chunks for shattering; computed once, then cached. */
+  chunks(): Chunk[];
+}
+
+// ------------------------------------------------------------------ fracture
+
+/** How many chunks each statue breaks into (the plan asks for 20–40). */
+export const FRACTURE_CELLS: Record<PieceType, number> = { p: 22, r: 34, n: 30, b: 28, q: 32, k: 36 };
+
+function once<T>(fn: () => T): () => T {
+  let v: T | undefined;
+  let done = false;
+  return () => {
+    if (!done) {
+      v = fn();
+      done = true;
+    }
+    return v as T;
+  };
 }
 
 // ------------------------------------------------------------------ procedural
@@ -90,6 +110,17 @@ function proceduralTemplate(color: Color, type: PieceType): PieceTemplate {
     height,
     clips: [],
     fractured: null,
+    chunks: once(() => {
+      // the lighter LOD1 is plenty for flying rubble
+      const g = proceduralGeometry(color, type, 1);
+      const parts = [
+        { geometry: g.body, material: mats.body },
+        ...(g.runes ? [{ geometry: g.runes, material: mats.runes }] : []),
+        ...(g.masonry ? [{ geometry: g.masonry, material: mats.masonry }] : []),
+        { geometry: g.glow, material: mats.glow },
+      ];
+      return fractureParts(parts, { count: FRACTURE_CELLS[type], seed: type.charCodeAt(0) * (color === 'w' ? 3 : 5), coreMaterial: g.masonry && type === 'r' ? mats.masonry : mats.body });
+    }),
     instantiate() {
       const glow = mats.glow.clone();
       const lod = new THREE.LOD();
@@ -168,6 +199,11 @@ function glbTemplate(
     height,
     clips: main.animations,
     fractured: fractured?.scene ?? null,
+    chunks: once(() => {
+      if (fractured) return chunksFromObject(fractured.scene);
+      const parts = partsFromObject((lod1 ?? main).scene);
+      return fractureParts(parts, { count: FRACTURE_CELLS[type], seed: 11 });
+    }),
     instantiate() {
       const glowMats: THREE.MeshBasicMaterial[] = [];
       const prepare = (scene: THREE.Object3D) => {

@@ -53,10 +53,17 @@ export function knightCorner(from: Square, to: Square): Square {
     : (`${from[0]}${String.fromCharCode(from.charCodeAt(1) + dr)}` as Square);
 }
 
-export function planTravel(piece: PieceType, from: Square, to: Square): TravelPlan {
+export interface TravelEnds {
+  /** Start somewhere other than the centre of `from` (world x/z). */
+  start?: { x: number; z: number };
+  /** Stop somewhere other than the centre of `to`, e.g. one step short of a victim. */
+  end?: { x: number; z: number };
+}
+
+export function planTravel(piece: PieceType, from: Square, to: Square, ends: TravelEnds = {}): TravelPlan {
   const gait = gaitFor(piece);
-  const [fx, fz] = squareToWorld(from);
-  const [tx, tz] = squareToWorld(to);
+  const [fx, fz] = ends.start ? [ends.start.x, ends.start.z] : squareToWorld(from);
+  const [tx, tz] = ends.end ? [ends.end.x, ends.end.z] : squareToWorld(to);
   const straight = Math.hypot(tx - fx, tz - fz);
   const lerp = (p: number): Point => ({ x: fx + (tx - fx) * p, y: 0, z: fz + (tz - fz) * p });
 

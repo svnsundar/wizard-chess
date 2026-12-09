@@ -41,6 +41,30 @@ export function bindAudio(scene: SceneStore): () => void {
       case 'sink':
         audio.play('sink', { x: e.x });
         break;
+      case 'swing':
+        audio.play('swing', { x: e.x, amount: e.heavy ? 1.4 : 1 });
+        break;
+      case 'impact':
+        audio.play(`impact-${e.kind}`, { x: e.x, amount: e.power });
+        break;
+      case 'graze':
+        audio.play('graze', { x: e.x });
+        break;
+      case 'charge':
+        audio.play('charge', { x: e.x });
+        break;
+      case 'shatter':
+        if (!e.far) audio.play('shatter', { x: e.x, amount: Math.min(1.3, e.power) });
+        break;
+      case 'topple':
+        audio.play('topple', { x: e.x });
+        break;
+      case 'drag':
+        audio.play('scrape', { x: e.x, duration: e.duration, gain: 1.3 });
+        break;
+      case 'fall':
+        audio.play('fall', { x: e.x, gain: 0.8 });
+        break;
     }
   });
   // Browsers only allow audio after a user gesture.

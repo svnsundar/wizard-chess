@@ -2,6 +2,30 @@
 
 One short entry per phase, in plain language: what you can now see or do in the game.
 
+## Phase 6: Captures
+
+- Pieces are never just removed any more. The attacker stops one step short, the
+  defender turns to face it and braces, and the attacker strikes with its own blow:
+  - Pawns: white thrusts its spear; black hacks down with its halberd
+  - Rooks: the whole tower tips forward and crushes its victim
+  - Knights: the horse rears up, then the rider and forehooves slam down
+  - Bishops: the crozier is raised and slammed into the ground, sending a ring of light
+    racing across the board
+  - Queens: a full spinning sword slash, then a scepter strike
+  - Kings: a two-handed greatsword cleave
+- Every blow lands with a split-second freeze, a camera jolt, a spray of sparks (more for
+  iron than stone), a burst of dust, a flash of warm light and a deep crunch or clang.
+- Then the defender either shatters into 20-40 chunks of rubble that tumble across the
+  board, bounce off other statues, settle, then sink into the board and fade, or is
+  knocked over backwards, dragged scraping across the board, and falls off the edge to
+  break apart in the dark below.
+- The attacker then strides into the square it has won.
+- Skipping a move or Instant mode still finishes a capture at once.
+- Real 3D models work with all of this: a `_fractured.glb` is used for the chunks if there
+  is one, otherwise the model is split up automatically, and `walk`, `attack`, `hit` and
+  `die` clips play when a model has them.
+- The knight now rears up before a leap instead of dipping its head.
+
 ## Phase 5: Weight and movement
 
 - Moves now feel heavy. A statue rises off its plinth, rocks back on its heels as dust
