@@ -1,0 +1,23 @@
+# dependencies & build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# environment / secrets
+.env*
+
+# logs
+*.log
+npm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+
+# editor folders
+.vscode/
+.idea/
+.claude/settings.local.json
