@@ -2,6 +2,7 @@ import { PerformanceMonitor } from '@react-three/drei';
 import { Canvas, useThree } from '@react-three/fiber';
 import { Suspense, useEffect } from 'react';
 import * as THREE from 'three';
+import { Dust } from '../fx/Dust';
 import { Pieces } from '../pieces/Pieces';
 import { assets } from '../pieces/assets';
 import { director, sceneStore, useScene } from '../runtime';
@@ -71,6 +72,7 @@ export function GameScene() {
           <Pieces />
         </PointerInput>
         <Markers />
+        <Dust capacity={Math.round(1400 * Math.max(0.5, quality.particles))} />
         <CameraRig />
         <DebugBridge />
         <PostFX quality={quality} />

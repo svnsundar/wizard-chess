@@ -1,0 +1,311 @@
+import { brownNoise, crackle, hallImpulse, panFor, sliderGain, whiteNoise } from './dsp';
+
+export type SoundName = 'footstep' | 'stomp' | 'land' | 'scrape' | 'grind' | 'lift' | 'sift' | 'sink' | 'hover';
+
+export interface PlayOpts {
+  /** Board x position for stereo panning. */
+  x?: number;
+  /** 0..1+ loudness multiplier. */
+  gain?: number;
+  /** Seconds, for sustained sounds (scrape). */
+  duration?: number;
+  /** 0..1 extra strength (turn size, step weight). */
+  amount?: number;
+}
+
+/**
+ * All game audio, synthesised with the Web Audio API: no files to download. Master,
+ * music and SFX buses (so recorded CC0 sounds can later replace any recipe), and a
+ * large-hall convolution reverb fed from both. The context starts on the first user
+ * gesture, as browsers require.
+ */
+export class AudioManager {
+  private ctx: AudioContext | null = null;
+  private master!: GainNode;
+  private musicBus!: GainNode;
+  private sfxBus!: GainNode;
+  private reverbIn!: GainNode;
+  private noise!: AudioBuffer;
+  private volumes = { music: 0.6, sfx: 0.8, muted: false };
+  private ambienceStarted = false;
+  private lastPlayed = new Map<SoundName, number>();
+
+  get ready(): boolean {
+    return this.ctx !== null && this.ctx.state === 'running';
+  }
+
+  /** Create / resume the context. Call from a user gesture. */
+  unlock(): void {
+    if (typeof window === 'undefined' || !('AudioContext' in window)) return;
+    if (!this.ctx) this.build(new AudioContext({ latencyHint: 'interactive' }));
+    void this.ctx!.resume();
+    if (!this.ambienceStarted) this.startAmbience();
+  }
+
+  setVolumes(v: { music: number; sfx: number; muted: boolean }): void {
+    this.volumes = v;
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.master.gain.setTargetAtTime(v.muted ? 0 : 1, t, 0.05);
+    this.musicBus.gain.setTargetAtTime(sliderGain(v.music) * 0.8, t, 0.05);
+    this.sfxBus.gain.setTargetAtTime(sliderGain(v.sfx), t, 0.05);
+  }
+
+  play(name: SoundName, opts: PlayOpts = {}): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    // don't stack identical sounds landing in the same few milliseconds
+    const now = ctx.currentTime;
+    if (now - (this.lastPlayed.get(name) ?? -1) < 0.025) return;
+    this.lastPlayed.set(name, now);
+
+    const out = this.voice(opts.x ?? 0, opts.gain ?? 1);
+    const t = now + 0.005;
+    const a = opts.amount ?? 1;
+    switch (name) {
+      case 'footstep':
+        this.thump(out, t, 92, 40, 0.24, 0.85 * a);
+        this.burst(out, t, 'lowpass', 650, 0.7, 0.1, 0.32 * a);
+        this.debris(out, t + 0.03, 3, 0.05);
+        break;
+      case 'stomp':
+        this.thump(out, t, 68, 26, 0.6, 1.0);
+        this.burst(out, t, 'lowpass', 170, 0.7, 1.0, 0.7);
+        this.burst(out, t, 'bandpass', 900, 0.8, 0.12, 0.35);
+        this.debris(out, t + 0.04, 7, 0.07);
+        break;
+      case 'land':
+        this.thump(out, t, 84, 32, 0.45, 1.0);
+        this.burst(out, t, 'bandpass', 1300, 0.7, 0.38, 0.5); // gravel crunch
+        this.burst(out, t, 'lowpass', 220, 0.7, 0.7, 0.45);
+        this.debris(out, t + 0.03, 9, 0.07);
+        break;
+      case 'scrape':
+        this.scrape(out, t, opts.duration ?? 1, 0.42);
+        break;
+      case 'grind':
+        this.grind(out, t, 0.22 + a * 0.16, 0.28 + a * 0.08, 300);
+        break;
+      case 'lift':
+        this.grind(out, t, 0.18, 0.2, 360);
+        this.thump(out, t + 0.02, 150, 85, 0.13, 0.22);
+        break;
+      case 'hover':
+        this.grind(out, t, 0.16, 0.06, 420);
+        break;
+      case 'sift':
+        this.burst(out, t, 'highpass', 2600, 0.5, 0.8, 0.07, 0.2);
+        break;
+      case 'sink':
+        this.thump(out, t, 60, 28, 0.55, 0.7);
+        this.burst(out, t, 'lowpass', 320, 0.7, 0.6, 0.4, 0.05);
+        this.debris(out, t, 6, 0.06);
+        break;
+    }
+  }
+
+  // ---------------------------------------------------------------- graph
+
+  private build(ctx: AudioContext): void {
+    this.ctx = ctx;
+    this.master = ctx.createGain();
+    this.master.connect(ctx.destination);
+    // gentle bus compression keeps stacked thuds from clipping
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -14;
+    comp.ratio.value = 4;
+    comp.connect(this.master);
+    this.musicBus = ctx.createGain();
+    this.sfxBus = ctx.createGain();
+    this.musicBus.connect(comp);
+    this.sfxBus.connect(comp);
+
+    const reverb = ctx.createConvolver();
+    const [l, r] = hallImpulse(ctx.sampleRate);
+    const ir = ctx.createBuffer(2, l.length, ctx.sampleRate);
+    ir.copyToChannel(l as Float32Array<ArrayBuffer>, 0);
+    ir.copyToChannel(r as Float32Array<ArrayBuffer>, 1);
+    reverb.buffer = ir;
+    this.reverbIn = ctx.createGain();
+    this.reverbIn.gain.value = 0.38;
+    const wet = ctx.createGain();
+    wet.gain.value = 0.55;
+    this.reverbIn.connect(reverb).connect(wet).connect(comp);
+
+    this.noise = this.buffer(whiteNoise(ctx.sampleRate * 2));
+    this.setVolumes(this.volumes);
+  }
+
+  private buffer(data: Float32Array): AudioBuffer {
+    const ctx = this.ctx!;
+    const b = ctx.createBuffer(1, data.length, ctx.sampleRate);
+    b.copyToChannel(data as Float32Array<ArrayBuffer>, 0);
+    return b;
+  }
+
+  /** A per-sound output: gain → panner → SFX bus, plus a send to the hall reverb. */
+  private voice(x: number, gain: number): AudioNode {
+    const ctx = this.ctx!;
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = panFor(x);
+    g.connect(pan).connect(this.sfxBus);
+    pan.connect(this.reverbIn);
+    // release the little graph once every source in it has finished
+    setTimeout(() => {
+      g.disconnect();
+      pan.disconnect();
+    }, 4000);
+    return g;
+  }
+
+  /** A low thud: a sine whose pitch drops, with a fast attack and exponential decay. */
+  private thump(out: AudioNode, t: number, f0: number, f1: number, dur: number, gain: number) {
+    const ctx = this.ctx!;
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(out);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
+  /** Filtered noise with an attack/decay envelope. */
+  private burst(out: AudioNode, t: number, type: BiquadFilterType, freq: number, q: number, dur: number, gain: number, attack = 0.004) {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.value = freq;
+    f.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f).connect(g).connect(out);
+    src.start(t, Math.random() * 1.5);
+    src.stop(t + dur + 0.05);
+  }
+
+  /** Tiny grit ticks: stone fragments pattering down after an impact. */
+  private debris(out: AudioNode, t: number, count: number, gain: number) {
+    for (let i = 0; i < count; i++) {
+      const dt = Math.random() * 0.25 * (1 + i / count);
+      this.burst(out, t + dt, 'bandpass', 2000 + Math.random() * 3000, 2.5, 0.02 + Math.random() * 0.03, gain * (0.4 + Math.random() * 0.6), 0.001);
+    }
+  }
+
+  /** Stone dragged over stone: band-passed noise whose centre wanders, held for `dur`. */
+  private scrape(out: AudioNode, t: number, dur: number, gain: number) {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 1.3;
+    const steps = 24;
+    const curve = new Float32Array(steps);
+    let v = 600;
+    for (let i = 0; i < steps; i++) {
+      v = Math.max(380, Math.min(950, v + (Math.random() - 0.5) * 260));
+      curve[i] = v;
+    }
+    f.frequency.setValueCurveAtTime(curve, t, Math.max(0.05, dur));
+    const lowF = ctx.createBiquadFilter();
+    lowF.type = 'lowpass';
+    lowF.frequency.value = 140;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + 0.07);
+    g.gain.setValueAtTime(gain, t + Math.max(0.08, dur - 0.18));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    // granular roughness: amplitude flutter
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 17;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = gain * 0.35;
+    lfo.connect(lfoGain).connect(g.gain);
+    src.connect(f).connect(g).connect(out);
+    src.connect(lowF).connect(g);
+    src.start(t, Math.random() * 1.5);
+    lfo.start(t);
+    src.stop(t + dur + 0.05);
+    lfo.stop(t + dur + 0.05);
+  }
+
+  /** A short low grind (turning on a plinth, shifting weight). */
+  private grind(out: AudioNode, t: number, dur: number, gain: number, freq: number) {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 2.2;
+    f.frequency.setValueAtTime(freq * 0.8, t);
+    f.frequency.linearRampToValueAtTime(freq * 1.25, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + dur * 0.3);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 23;
+    const lg = ctx.createGain();
+    lg.gain.value = gain * 0.4;
+    lfo.connect(lg).connect(g.gain);
+    src.connect(f).connect(g).connect(out);
+    src.start(t, Math.random() * 1.5);
+    lfo.start(t);
+    src.stop(t + dur + 0.05);
+    lfo.stop(t + dur + 0.05);
+  }
+
+  /** Room tone, crackling fire and a low cavern drone, looping forever. */
+  private startAmbience(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    this.ambienceStarted = true;
+    const loop = (data: Float32Array, dest: AudioNode, gain: number, filter?: [BiquadFilterType, number]) => {
+      const src = ctx.createBufferSource();
+      src.buffer = this.buffer(data);
+      src.loop = true;
+      const g = ctx.createGain();
+      g.gain.value = gain;
+      let node: AudioNode = src;
+      if (filter) {
+        const f = ctx.createBiquadFilter();
+        f.type = filter[0];
+        f.frequency.value = filter[1];
+        node = node.connect(f);
+      }
+      node.connect(g).connect(dest);
+      src.start();
+    };
+    loop(brownNoise(ctx.sampleRate * 6), this.sfxBus, 0.06, ['lowpass', 220]); // room tone
+    loop(crackle(ctx.sampleRate, 5), this.sfxBus, 0.1, ['bandpass', 2600]); // braziers
+    // a slow, barely-there cavern drone on the music bus (Phase 9 adds the choir)
+    for (const [f, detune] of [
+      [55, 0],
+      [55.35, 0],
+      [82.4, -4],
+    ] as const) {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = f;
+      o.detune.value = detune;
+      const g = ctx.createGain();
+      g.gain.value = 0.018;
+      o.connect(g).connect(this.musicBus);
+      o.start();
+    }
+  }
+}
+
+export const audio = new AudioManager();

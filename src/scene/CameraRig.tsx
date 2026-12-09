@@ -6,6 +6,7 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useGame, useScene } from '../runtime';
 import { ORBIT_LIMITS, cinematicPose, presetPose } from './cameraPresets';
 import { squareToWorld } from './coords';
+import { shake } from '../fx/shake';
 
 const tmpPos = new THREE.Vector3();
 const tmpTarget = new THREE.Vector3();
@@ -57,8 +58,12 @@ export function CameraRig() {
     }
   }, [preset, side]);
 
+  const lastShake = useRef(new THREE.Vector3());
   useFrame(({ clock }, dt) => {
     const c = controls.current;
+    // take last frame's shake back out first, so OrbitControls never sees it and the orbit can't drift
+    camera.position.sub(lastShake.current);
+    lastShake.current.set(0, 0, 0);
     if (!c || (globalThis as { wizardChess?: { freeCamera?: boolean } }).wizardChess?.freeCamera) return;
     const pose = preset === 'cinematic' ? cinematicPose(clock.elapsedTime, side) : presetPose(preset, side);
 
@@ -81,6 +86,9 @@ export function CameraRig() {
       camera.updateProjectionMatrix();
     }
     c.update();
+    const o = shake.step(Math.min(dt, 0.05), clock.elapsedTime);
+    lastShake.current.set(o.x, o.y, o.z);
+    camera.position.add(lastShake.current);
   });
 
   return (

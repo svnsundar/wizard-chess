@@ -132,6 +132,24 @@ describe('AnimationDirector', () => {
     expect(boardsEqual(director.model.toBoard(), game.board())).toBe(true);
   });
 
+  it('onSkip fires when the sequence is skipped, or at once if it already was', async () => {
+    const { director, play } = setup();
+    const fired: string[] = [];
+    director.on('travel', async (ctx) => {
+      ctx.onSkip(() => fired.push('travel'));
+      await ctx.wait(60_000);
+    });
+    director.on('settle', (ctx) => {
+      ctx.onSkip(() => fired.push('settle-late'));
+    });
+    play('e4');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(fired).toEqual([]);
+    director.skipCurrent();
+    await director.whenIdle();
+    expect(fired).toEqual(['travel', 'settle-late']);
+  });
+
   it('instant mode resolves every phase without waiting', async () => {
     const { game, director, play } = setup();
     addTimedHandlers(director, 60_000);

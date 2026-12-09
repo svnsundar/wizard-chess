@@ -2,9 +2,9 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { Actor } from '../director/SceneModel';
-import { dying, motions } from '../director/motion';
-import type { Color } from '../engine/types';
+import { drawn, facing, poses } from '../director/choreo/poses';
 import { director, gameStore, sceneStore } from '../runtime';
+import { shake } from '../fx/shake';
 import { squareToWorld } from '../scene/coords';
 import { usePieceInstance } from './assets';
 
@@ -40,8 +40,6 @@ const blobTexture = (() => {
 const blobMaterial = new THREE.MeshBasicMaterial({ map: blobTexture, transparent: true, depthWrite: false, opacity: 0.9 });
 const blobGeometry = new THREE.PlaneGeometry(1.05, 1.05).rotateX(-Math.PI / 2);
 
-const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
-const facing = (c: Color) => (c === 'w' ? 0 : Math.PI);
 
 /** Eye glow levels: resting, hovered, selected, on the move, king in check. */
 const GLOW = { rest: 1, hover: 1.7, selected: 2.6, moving: 2.1, check: 3.2 };
@@ -64,42 +62,37 @@ function Piece({ actor }: { actor: Actor }) {
     [actor.square],
   );
 
+  useEffect(() => () => void drawn.delete(actor.id), [actor.id]);
+
   useFrame((_, dt) => {
     const g = ref.current;
     if (!g) return;
+    g.rotation.order = 'YXZ'; // turn, then lean forward/back, then rock side to side
     const t = performance.now();
-    const m = motions.get(actor.id);
-    let x: number, z: number, y = 0;
-    let face = facing(actor.color);
-    if (m) {
-      const k = Math.min(1, (t - m.start) / m.duration);
-      const e = easeInOut(k);
-      const [fx, fz] = squareToWorld(m.from);
-      const [tx, tz] = squareToWorld(m.to);
-      x = fx + (tx - fx) * e;
-      z = fz + (tz - fz) * e;
-      y = Math.sin(Math.PI * k) * m.arc;
-      // turn to face the direction of travel, then back at the end
-      if (k < 1 && (tx !== fx || tz !== fz)) face = Math.atan2(-(tx - fx), -(tz - fz));
+    const pose = poses.get(actor.id);
+    if (pose) {
+      // the choreography is driving this statue: show its pose exactly
+      g.position.set(pose.x, pose.y, pose.z);
+      g.rotation.set(pose.pitch, pose.yaw, pose.roll, 'YXZ');
     } else {
-      [x, z] = squareToWorld(actor.square);
-      if (selected.current) y = 0.14;
+      // at rest on its square; ease there so reconciliation never pops
+      const [x, z] = squareToWorld(actor.square);
+      // a rook's stomp makes resting statues quiver on their plinths
+      const quake = shake.tremor();
+      const y = (selected.current ? 0.14 : 0) + (quake > 0 ? Math.abs(Math.sin(t / 23 + x * 3 + z * 5)) * quake * 0.025 : 0);
+      const k = 1 - Math.exp(-dt * 14);
+      g.position.x += (x - g.position.x) * k;
+      g.position.z += (z - g.position.z) * k;
+      g.position.y += (y - g.position.y) * (1 - Math.exp(-dt * 10));
+      let dr = facing(actor.color) - g.rotation.y;
+      dr = Math.atan2(Math.sin(dr), Math.cos(dr));
+      g.rotation.y += dr * (1 - Math.exp(-dt * 9));
+      // hovered: the statue shifts its weight from foot to foot
+      const sway = lit.current && !selected.current ? Math.sin(t / 260) * 0.035 : 0;
+      g.rotation.z += (sway - g.rotation.z) * (1 - Math.exp(-dt * 8));
+      g.rotation.x += (0 - g.rotation.x) * (1 - Math.exp(-dt * 8));
     }
-    // Ease toward the target so reconciliation snaps and selection lifts never pop.
-    const damp = m ? 1 : 1 - Math.exp(-dt * 14);
-    g.position.x += (x - g.position.x) * damp;
-    g.position.z += (z - g.position.z) * damp;
-    g.position.y += (y - g.position.y) * (m ? 1 : 1 - Math.exp(-dt * 10));
-    let dr = face - g.rotation.y;
-    dr = Math.atan2(Math.sin(dr), Math.cos(dr));
-    g.rotation.y += dr * (1 - Math.exp(-dt * 9));
-
-    const d = dying.get(actor.id);
-    if (d) {
-      const k = Math.min(1, (t - d.start) / d.duration);
-      g.position.y = -k * 0.6;
-      g.rotation.x = k * 0.5;
-    }
+    drawn.set(actor.id, { x: g.position.x, y: g.position.y, z: g.position.z, yaw: g.rotation.y, pitch: g.rotation.x, roll: g.rotation.z });
     const blob = blobRef.current;
     if (blob) {
       blob.position.set(g.position.x, 0.004, g.position.z);
@@ -112,7 +105,7 @@ function Piece({ actor }: { actor: Actor }) {
     const st = gameStore.getState().status;
     const inCheck = actor.type === 'k' && st.inCheck && st.turn === actor.color && !sceneStore.getState().animating;
     let want = GLOW.rest;
-    if (m) want = GLOW.moving;
+    if (pose && pose.y > -0.2) want = GLOW.moving;
     else if (selected.current) want = GLOW.selected;
     else if (lit.current) want = GLOW.hover;
     if (inCheck) want = GLOW.check * (0.8 + 0.2 * Math.sin(t / 120));

@@ -2,6 +2,26 @@
 
 One short entry per phase, in plain language: what you can now see or do in the game.
 
+## Phase 5: Weight and movement
+
+- Moves now feel heavy. A statue rises off its plinth, rocks back on its heels as dust
+  sifts off it, turns ponderously to face where it's going, travels, then settles with a
+  small overshoot and turns back to face the enemy.
+- Each piece travels its own way:
+  - pawns and kings advance in rocking stone strides, a dust puff and a thud at every step
+  - rooks stomp in heavy hops that shake the camera and make the other pieces quiver
+  - bishops and queens grind along stone-on-stone in their robes, trailing dust
+  - knights rear up and leap in a high arc along their L, landing with a jolt and a ring
+    of dust
+- Castling moves king and rook together.
+- Dust lingers in the firelight for a few seconds after every move.
+- Sound, all synthesized (no audio files): thudding footfalls, rook stomps, the knight's
+  crunching landing, stone scraping, a grind as pieces turn or as you hover over one of
+  your statues, a lift when you pick one up, all echoing in a large stone hall. In the
+  background: room tone, crackling braziers and a low cavern drone. Sound starts on your
+  first click (browsers require that).
+- Animation speed and the Instant toggle apply to all of it; a click or Space still skips.
+
 ## Phase 4: The statues
 
 - Every piece is now a sculpted stone statue after the piece sheet, standing on a round

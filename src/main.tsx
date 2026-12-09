@@ -3,14 +3,20 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { assets } from './pieces/assets';
 import { Gallery } from './ui/Gallery';
-import { installSimpleSequences } from './director/motion';
+import gsap from 'gsap';
+import { audio } from './audio/AudioManager';
+import { bindAudio } from './audio/bindAudio';
+import { installSequences } from './director/choreo/sequences';
+import { bindShake } from './fx/bindFx';
 import { director, gameStore, sceneStore } from './runtime';
 import './ui/hud.css';
 
-installSimpleSequences(director);
+installSequences(director);
+bindShake();
+bindAudio(sceneStore);
 
 // Expose the stores for debugging in the browser console (and for automated checks).
-Object.assign(globalThis, { wizardChess: { gameStore, sceneStore, director, assets } });
+Object.assign(globalThis, { wizardChess: { gameStore, sceneStore, director, assets, gsap, audio } });
 
 const gallery = new URLSearchParams(location.search).has('gallery');
 

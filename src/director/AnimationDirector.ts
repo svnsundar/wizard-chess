@@ -27,6 +27,11 @@ export interface PhaseContext {
   wait(ms: number): Promise<void>;
   /** True once this sequence has been told to finish instantly. */
   isSkipped(): boolean;
+  /**
+   * Run `fn` the moment this sequence is skipped (immediately if it already was), e.g. to
+   * jump a GSAP timeline to its end. Returns an unregister function.
+   */
+  onSkip(fn: () => void): () => void;
 }
 
 /** Visual work for a phase. Purely cosmetic: the director owns all logical state changes. */
@@ -54,6 +59,7 @@ interface Running {
   command: DirectorCommand;
   skipped: boolean;
   wakers: Set<() => void>;
+  skipHandlers: Set<() => void>;
 }
 
 /**
@@ -130,6 +136,14 @@ export class AnimationDirector {
     const r = this.running;
     if (!r || r.skipped) return;
     r.skipped = true;
+    for (const fn of [...r.skipHandlers]) {
+      try {
+        fn();
+      } catch {
+        // a broken skip handler must not stop the others
+      }
+    }
+    r.skipHandlers.clear();
     for (const wake of r.wakers) wake();
     r.wakers.clear();
   }
@@ -180,6 +194,7 @@ export class AnimationDirector {
         command,
         skipped: this._instant || this.skipQueued,
         wakers: new Set(),
+        skipHandlers: new Set(),
       };
       this.running = running;
       this.emit({ type: 'sequence-start', command });
@@ -226,6 +241,14 @@ export class AnimationDirector {
         speed: this._speed,
         wait: (ms) => this.wait(ms, running),
         isSkipped: () => running.skipped,
+        onSkip: (fn) => {
+          if (running.skipped) {
+            fn();
+            return () => {};
+          }
+          running.skipHandlers.add(fn);
+          return () => running.skipHandlers.delete(fn);
+        },
       };
       this.emit({ type: 'phase', phase, move });
       for (const h of this.handlers.get(phase) ?? []) {
