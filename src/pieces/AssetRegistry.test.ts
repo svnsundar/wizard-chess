@@ -1,0 +1,38 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { AssetRegistry, modelFileName, normalizeModel } from './AssetRegistry';
+
+describe('AssetRegistry', () => {
+  it('names model files as {white|black}_{type}[suffix].glb', () => {
+    expect(modelFileName('w', 'p')).toBe('white_pawn.glb');
+    expect(modelFileName('b', 'n', '_lod1')).toBe('black_knight_lod1.glb');
+    expect(modelFileName('b', 'k', '_fractured')).toBe('black_king_fractured.glb');
+  });
+
+  it('only reports real models that exist in the manifest, with their extras', () => {
+    const reg = new AssetRegistry(['white_pawn.glb', 'white_pawn_lod1.glb', 'black_queen.glb', 'black_queen_fractured.glb', 'readme.glb']);
+    expect(reg.available()).toEqual([
+      { color: 'w', type: 'p', lod1: true, fractured: false },
+      { color: 'b', type: 'q', lod1: false, fractured: true },
+    ]);
+    expect(new AssetRegistry([]).available()).toEqual([]);
+  });
+
+  it('a stray _lod1 without its main model is ignored', () => {
+    expect(new AssetRegistry(['white_rook_lod1.glb']).available()).toEqual([]);
+  });
+
+  it('normalizes any model to the target height, centred on its square, standing on y = 0', () => {
+    const root = new THREE.Group();
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 6, 1));
+    mesh.position.set(5, 10, -3); // authored off-centre, floating, 6 units tall
+    root.add(mesh);
+    normalizeModel(root, 1.5);
+    root.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(root);
+    expect(box.max.y - box.min.y).toBeCloseTo(1.5, 5);
+    expect(box.min.y).toBeCloseTo(0, 5);
+    expect((box.min.x + box.max.x) / 2).toBeCloseTo(0, 5);
+    expect((box.min.z + box.max.z) / 2).toBeCloseTo(0, 5);
+  });
+});

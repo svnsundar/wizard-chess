@@ -21,3 +21,8 @@ desktop.ini
 .vscode/
 .idea/
 .claude/settings.local.json
+
+# copied from node_modules at install time
+public/stockfish/
+public/decoders/
+public/models/_src/
