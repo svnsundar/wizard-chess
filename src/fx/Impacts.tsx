@@ -127,6 +127,14 @@ export function Impacts({ capacity = 600 }: { capacity?: number }) {
     const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     return { mat, geo };
   }, []);
+  // a column of light bursting up out of a promoting pawn
+  const beam = useMemo(() => {
+    const mat = new THREE.MeshBasicMaterial({ color: '#ffd9a0', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, opacity: 0, side: THREE.DoubleSide });
+    const geo = new THREE.CylinderGeometry(0.32, 0.5, 4, 24, 1, true).translate(0, 2, 0);
+    return { mat, geo };
+  }, []);
+  const beamMesh = useRef<THREE.Mesh>(null);
+  const beamState = useRef({ t: -1, x: 0, z: 0 });
   const ringMesh = useRef<THREE.Mesh>(null);
   const ringState = useRef({ t: -1, x: 0, z: 0 });
   // one light that always exists (adding lights recompiles every shader); it only flashes
@@ -140,6 +148,7 @@ export function Impacts({ capacity = 600 }: { capacity?: number }) {
           case 'impact': {
             const n = e.kind === 'metal' ? 46 : e.kind === 'magic' ? 30 : 22;
             sparks.pool.emit(e.x, e.y, e.z, e.dirX, e.dirZ, Math.round(n * e.power), 0.8 + e.power * 0.3);
+            flash.current?.color.set('#ffb060');
             flash.current?.position.set(e.x - e.dirX * 0.2, e.y + 0.3, e.z - e.dirZ * 0.2);
             flashLevel.current = Math.max(flashLevel.current, (e.kind === 'magic' ? 1.4 : 1) * e.power);
             break;
@@ -160,9 +169,35 @@ export function Impacts({ capacity = 600 }: { capacity?: number }) {
           case 'fall':
             sparks.pool.emit(e.x, -0.5, e.z, 0, 0, 10, 0.5);
             break;
+          case 'crack':
+            // light leaking from the seams: a few sparks and a glow
+            sparks.pool.emit(e.x, e.y, e.z, 0, 0, 10, 0.45);
+            if (flash.current) {
+              flash.current.color.set('#ffc070');
+              flash.current.position.set(e.x, e.y + 0.2, e.z);
+              flashLevel.current = Math.max(flashLevel.current, 0.4);
+            }
+            break;
+          case 'promote':
+            sparks.pool.emit(e.x, 0.9, e.z, 0, 0, 50, 1.1);
+            beamState.current = { t: 0, x: e.x, z: e.z };
+            beam.mat.color.copy(SHOCK_COLOR[e.color]);
+            if (flash.current) {
+              flash.current.color.set(e.color === 'w' ? '#ffd9a0' : '#ff6a3a');
+              flash.current.position.set(e.x, 1.4, e.z);
+              flashLevel.current = Math.max(flashLevel.current, 2.2);
+            }
+            break;
+          case 'check':
+            if (flash.current) {
+              flash.current.color.set('#ff3a1a');
+              flash.current.position.set(e.x, 2, e.z);
+              flashLevel.current = Math.max(flashLevel.current, 0.8);
+            }
+            break;
         }
       }),
-    [sparks, ring],
+    [sparks, ring, beam],
   );
 
   useFrame(({ gl }, frameDt) => {
@@ -184,6 +219,19 @@ export function Impacts({ capacity = 600 }: { capacity?: number }) {
         if (k >= 1) r.t = -1;
       } else m.visible = false;
     }
+    const b = beamState.current;
+    const bm = beamMesh.current;
+    if (bm) {
+      if (b.t >= 0) {
+        b.t += dt;
+        const k = b.t / 0.9;
+        bm.visible = k < 1;
+        bm.position.set(b.x, 0, b.z);
+        bm.scale.set(1 + k * 0.6, 0.3 + 0.7 * Math.min(1, k * 5), 1 + k * 0.6);
+        beam.mat.opacity = 0.85 * Math.max(0, 1 - k) ** 2;
+        if (k >= 1) b.t = -1;
+      } else bm.visible = false;
+    }
     flashLevel.current *= Math.exp(-frameDt * 9);
     if (flash.current) flash.current.intensity = flashLevel.current * 18;
   });
@@ -191,6 +239,7 @@ export function Impacts({ capacity = 600 }: { capacity?: number }) {
   return (
     <>
       <points geometry={sparks.geometry} material={sparks.material} frustumCulled={false} renderOrder={9} raycast={() => null} />
+      <mesh ref={beamMesh} geometry={beam.geo} material={beam.mat} visible={false} renderOrder={7} raycast={() => null} />
       <mesh ref={ringMesh} geometry={ring.geo} material={ring.mat} visible={false} renderOrder={7} raycast={() => null} />
       <pointLight ref={flash} color="#ffb060" intensity={0} distance={6} decay={2} />
     </>

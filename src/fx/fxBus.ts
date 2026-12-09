@@ -40,7 +40,20 @@ export type FxEvent =
   /** ...and is dragged scraping across the board. */
   | { type: 'drag'; x: number; z: number; duration: number }
   /** ...and falls off the edge into the dark. */
-  | { type: 'fall'; x: number; z: number };
+  | { type: 'fall'; x: number; z: number }
+  // ---- special moves and endings (Phase 7)
+  /** Stone cracking open, light leaking from the seams (a promoting pawn, a king's crown). */
+  | { type: 'crack'; x: number; y: number; z: number; color: Color }
+  /** Light bursts out of a promoting pawn as it re-forms. */
+  | { type: 'promote'; x: number; z: number; color: Color }
+  /** A king is put in check. */
+  | { type: 'check'; x: number; z: number; color: Color }
+  /** Checkmate: the hall shudders and a deep toll sounds. */
+  | { type: 'doom'; x: number; z: number }
+  /** A defeated king sinks to its knees. */
+  | { type: 'crumble'; x: number; z: number }
+  /** A king quietly lays down its sword (resignation, draw). */
+  | { type: 'yield'; x: number; z: number };
 
 type Listener = (e: FxEvent) => void;
 const listeners = new Set<Listener>();

@@ -2,6 +2,27 @@
 
 One short entry per phase, in plain language: what you can now see or do in the game.
 
+## Phase 7: Special moves and endings
+
+- Promotion: once your pawn reaches the last rank and you pick a piece, the pawn shudders,
+  cracks open with light pouring from the seams, bursts in a column of light with a ring
+  racing across the board, and the new piece grows out of the light.
+- Check: the threatened king's eyes flare, the whole hall turns an ominous red, a low
+  rumble rolls through it and the camera pushes in slightly. The red stays while the king
+  is in danger and fades once it is safe.
+- Checkmate: the camera cuts to a low, close shot of the doomed king. The piece that gave
+  mate walks up and delivers one last blow with its own attack; a deep toll sounds, the
+  king's crown cracks, it staggers, sinks to its knees and breaks apart into rubble. The
+  winner walks back to its square while the camera slowly circles what is left.
+- Surrendering or agreeing a draw gets a quieter ending: the king (both kings for a draw)
+  bows its head and sinks down in defeat, the light going out of its eyes.
+- After the ending, a summary shows the result (and "You won!" against the computer), the
+  number of moves and captures, each side's time, what each side lost, a Copy PGN button,
+  Rematch (swaps sides against the computer) and New Game. "Look at the board" hides it.
+- Pass-and-play has a "½ Draw" button for when both players agree.
+- Castling still moves king and rook together in one sequence, as before.
+- Undo, New Game and loading a game raise a fallen king and hand the camera back.
+
 ## Phase 6: Captures
 
 - Pieces are never just removed any more. The attacker stops one step short, the

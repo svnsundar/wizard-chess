@@ -1,17 +1,18 @@
 import { boardFromFen } from '../engine/GameController';
 import type { BoardMap, MoveRecord } from '../engine/types';
-import { captureOutcome, phasesFor, type CaptureOutcome, type Phase } from './phases';
+import type { Ending } from '../engine/ending';
+import { captureOutcome, endingPhasesFor, phasesFor, type CaptureOutcome, type EndingPhase, type Phase } from './phases';
 import { SceneModel, type Correction } from './SceneModel';
 
 export type DirectorCommand =
   | { kind: 'move'; move: MoveRecord }
   /** Snap the scene to a known board (undo, load, new game). */
-  | { kind: 'sync'; board: BoardMap; reason: 'undo' | 'load' | 'new-game' | 'other' };
+  | { kind: 'sync'; board: BoardMap; reason: 'undo' | 'load' | 'new-game' | 'other' }
+  /** The game is over: play its ending. Purely visual; the board does not change. */
+  | { kind: 'ending'; ending: Ending };
 
-export interface PhaseContext {
-  readonly phase: Phase;
-  readonly move: MoveRecord;
-  readonly outcome: CaptureOutcome | null;
+/** What every phase handler gets: timing, skipping and the scene model. */
+export interface SequenceContext {
   readonly model: SceneModel;
   /** Actor id of the moving piece (stable across the whole sequence). */
   readonly moverId: string | null;
@@ -34,14 +35,28 @@ export interface PhaseContext {
   onSkip(fn: () => void): () => void;
 }
 
+export interface PhaseContext extends SequenceContext {
+  readonly phase: Phase;
+  readonly move: MoveRecord;
+  readonly outcome: CaptureOutcome | null;
+}
+
+export interface EndingContext extends SequenceContext {
+  readonly phase: EndingPhase;
+  readonly ending: Ending;
+}
+
+export type EndingHandler = (ctx: EndingContext) => void | Promise<void>;
+
 /** Visual work for a phase. Purely cosmetic: the director owns all logical state changes. */
 export type PhaseHandler = (ctx: PhaseContext) => void | Promise<void>;
 
 export type DirectorEvent =
   | { type: 'sequence-start'; command: DirectorCommand }
   | { type: 'phase'; phase: Phase; move: MoveRecord }
+  | { type: 'ending-phase'; phase: EndingPhase; ending: Ending }
   | { type: 'sequence-end'; command: DirectorCommand; corrections: Correction[] }
-  | { type: 'handler-error'; phase: Phase; error: unknown }
+  | { type: 'handler-error'; phase: Phase | EndingPhase; error: unknown }
   /** The scene model changed (a capture resolved, a piece claimed its square, a reconcile). */
   | { type: 'model' }
   | { type: 'idle' };
@@ -73,6 +88,7 @@ export class AnimationDirector {
   private queue: DirectorCommand[] = [];
   private running: Running | null = null;
   private handlers = new Map<Phase, PhaseHandler[]>();
+  private endingHandlers = new Map<EndingPhase, EndingHandler[]>();
   private listeners = new Set<(e: DirectorEvent) => void>();
   private idleWaiters: (() => void)[] = [];
   private skipQueued = false;
@@ -115,6 +131,17 @@ export class AnimationDirector {
     this.handlers.set(phase, list);
     return () => {
       const l = this.handlers.get(phase);
+      if (l) l.splice(l.indexOf(handler) >>> 0, 1);
+    };
+  }
+
+  /** Register visual work for a phase of a game's ending. Returns an unregister function. */
+  onEnding(phase: EndingPhase, handler: EndingHandler): () => void {
+    const list = this.endingHandlers.get(phase) ?? [];
+    list.push(handler);
+    this.endingHandlers.set(phase, list);
+    return () => {
+      const l = this.endingHandlers.get(phase);
       if (l) l.splice(l.indexOf(handler) >>> 0, 1);
     };
   }
@@ -203,6 +230,9 @@ export class AnimationDirector {
       if (command.kind === 'move') {
         await this.playMove(command.move, running);
         target = boardFromFen(command.move.fenAfter);
+      } else if (command.kind === 'ending') {
+        await this.playEnding(command.ending, running);
+        target = this.opts.rulesBoard();
       } else {
         target = command.board;
       }
@@ -229,27 +259,7 @@ export class AnimationDirector {
     const rookId = move.rookMove ? (this.model.at(move.rookMove.from)?.id ?? null) : null;
 
     for (const phase of phases) {
-      const ctx: PhaseContext = {
-        phase,
-        move,
-        outcome,
-        model: this.model,
-        moverId,
-        victimId,
-        rookId,
-        instant: running.skipped,
-        speed: this._speed,
-        wait: (ms) => this.wait(ms, running),
-        isSkipped: () => running.skipped,
-        onSkip: (fn) => {
-          if (running.skipped) {
-            fn();
-            return () => {};
-          }
-          running.skipHandlers.add(fn);
-          return () => running.skipHandlers.delete(fn);
-        },
-      };
+      const ctx: PhaseContext = { ...this.baseContext(running), phase, move, outcome, moverId, victimId, rookId };
       this.emit({ type: 'phase', phase, move });
       for (const h of this.handlers.get(phase) ?? []) {
         try {
@@ -262,6 +272,39 @@ export class AnimationDirector {
       }
       if (this.applyLogical(phase, move, moverId, victimId, rookId)) this.emit({ type: 'model' });
     }
+  }
+
+  private async playEnding(ending: Ending, running: Running): Promise<void> {
+    for (const phase of endingPhasesFor(ending.result.kind)) {
+      const ctx: EndingContext = { ...this.baseContext(running), phase, ending, moverId: null, victimId: null, rookId: null };
+      this.emit({ type: 'ending-phase', phase, ending });
+      for (const h of this.endingHandlers.get(phase) ?? []) {
+        try {
+          await h(ctx);
+        } catch (error) {
+          this.emit({ type: 'handler-error', phase, error });
+          this.skipCurrent();
+        }
+      }
+    }
+  }
+
+  private baseContext(running: Running): Omit<SequenceContext, 'moverId' | 'victimId' | 'rookId'> {
+    return {
+      model: this.model,
+      instant: running.skipped,
+      speed: this._speed,
+      wait: (ms) => this.wait(ms, running),
+      isSkipped: () => running.skipped,
+      onSkip: (fn) => {
+        if (running.skipped) {
+          fn();
+          return () => {};
+        }
+        running.skipHandlers.add(fn);
+        return () => running.skipHandlers.delete(fn);
+      },
+    };
   }
 
   /** The only place a move changes the scene model. */
@@ -277,11 +320,13 @@ export class AnimationDirector {
       return true;
     }
     if (phase === 'claim') {
-      if (moverId) {
-        this.model.place(moverId, move.to);
-        if (move.promotion) this.model.retype(moverId, move.promotion);
-      }
+      if (moverId) this.model.place(moverId, move.to);
       if (rookId && move.rookMove) this.model.place(rookId, move.rookMove.to);
+      return true;
+    }
+    if (phase === 'promote' && moverId && move.promotion) {
+      // the pawn has cracked open: it re-forms as the chosen piece
+      this.model.retype(moverId, move.promotion);
       return true;
     }
     return false;

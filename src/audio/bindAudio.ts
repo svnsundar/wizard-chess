@@ -65,6 +65,24 @@ export function bindAudio(scene: SceneStore): () => void {
       case 'fall':
         audio.play('fall', { x: e.x, gain: 0.8 });
         break;
+      case 'crack':
+        audio.play('crack', { x: e.x });
+        break;
+      case 'promote':
+        audio.play('promote', { x: e.x });
+        break;
+      case 'check':
+        audio.play('rumble', { x: e.x });
+        break;
+      case 'doom':
+        audio.play('doom', { x: e.x });
+        break;
+      case 'crumble':
+        audio.play('crumble', { x: e.x });
+        break;
+      case 'yield':
+        audio.play('yield', { x: e.x });
+        break;
     }
   });
   // Browsers only allow audio after a user gesture.

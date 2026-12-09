@@ -19,7 +19,14 @@ export type SoundName =
   | 'charge'
   | 'shatter'
   | 'topple'
-  | 'fall';
+  | 'fall'
+  // special moves and endings
+  | 'crack'
+  | 'promote'
+  | 'rumble'
+  | 'doom'
+  | 'crumble'
+  | 'yield';
 
 export interface PlayOpts {
   /** Board x position for stereo panning. */
@@ -171,6 +178,43 @@ export class AudioManager {
         this.burst(out, t + 0.08, 'lowpass', 380, 0.7, 1.4, 0.45, 0.04);
         this.debris(out, t + 0.12, 20, 0.05);
         break;
+      case 'crack':
+        // stone splitting: a sharp snap and a trickle of grit
+        this.burst(out, t, 'bandpass', 2600, 1.6, 0.06, 0.55, 0.001);
+        this.burst(out, t + 0.01, 'bandpass', 900, 1.1, 0.14, 0.3, 0.002);
+        this.debris(out, t + 0.03, 6, 0.06);
+        break;
+      case 'promote':
+        // light bursting out: a rising shimmer swelling into a bright, open chord
+        this.swell(out, t, [220, 277.2, 329.6, 440], 1.8, 0.06);
+        this.ring(out, t + 0.02, 880, [1, 1.5, 2.0, 3.0], 1.8, 0.07);
+        this.thump(out, t, 90, 40, 0.4, 0.6);
+        this.debris(out, t + 0.02, 14, 0.07);
+        break;
+      case 'rumble':
+        // check: a low, ominous rumble rolling through the hall
+        this.burst(out, t, 'lowpass', 90, 0.8, 1.8, 0.75, 0.35);
+        this.thump(out, t, 46, 30, 1.6, 0.45);
+        this.swell(out, t, [73.4, 77.8], 1.6, 0.05);
+        break;
+      case 'doom':
+        // checkmate: a deep toll under a dark, dissonant swell
+        this.thump(out, t, 50, 24, 2.2, 1.0);
+        this.ring(out, t, 98, [1, 2.0, 2.4, 3.0, 4.07], 4.5, 0.14);
+        this.swell(out, t + 0.1, [61.7, 73.4, 92.5, 98], 3.6, 0.06);
+        this.burst(out, t, 'lowpass', 120, 0.7, 2.4, 0.6, 0.2);
+        break;
+      case 'crumble':
+        this.thump(out, t, 64, 26, 0.7, 0.9);
+        this.burst(out, t, 'lowpass', 420, 0.7, 1.2, 0.6, 0.05);
+        this.debris(out, t + 0.03, 22, 0.08);
+        break;
+      case 'yield':
+        // a quiet ending: a soft low bell and stone settling
+        this.ring(out, t + 0.2, 147, [1, 2.0, 3.0], 3.2, 0.06, 0.08);
+        this.grind(out, t, 0.9, 0.12, 200);
+        this.thump(out, t + 1.2, 70, 34, 0.5, 0.35);
+        break;
     }
   }
 
@@ -226,7 +270,7 @@ export class AudioManager {
     setTimeout(() => {
       g.disconnect();
       pan.disconnect();
-    }, 4000);
+    }, 6500);
     return g;
   }
 
@@ -328,6 +372,24 @@ export class AudioManager {
       o.start(t);
       o.stop(t + d + 0.05);
     });
+  }
+
+  /** A slow chord of soft sines that swells in and fades away (light bursting out, dread). */
+  private swell(out: AudioNode, t: number, freqs: number[], dur: number, gain: number) {
+    const ctx = this.ctx!;
+    for (const f of freqs) {
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(f * 0.985, t);
+      o.frequency.linearRampToValueAtTime(f, t + dur * 0.4);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(gain, t + dur * 0.35);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g).connect(out);
+      o.start(t);
+      o.stop(t + dur + 0.05);
+    }
   }
 
   /** Air displaced by a swing: band-passed noise sweeping downward. */

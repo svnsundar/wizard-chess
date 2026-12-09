@@ -13,6 +13,8 @@ export interface Pose {
   glow?: number;
   /** Animation clip a real model should play meanwhile (walk / attack / hit / die). */
   clip?: 'walk' | 'attack' | 'hit' | 'die';
+  /** Uniform scale (a promoted piece re-forming). */
+  scale?: number;
 }
 
 /**
@@ -23,6 +25,19 @@ export const poses = new Map<string, Pose>();
 
 /** Statues that have broken apart or fallen away this sequence: no longer drawn. */
 export const hidden = new Set<string>();
+
+/**
+ * After a game ends: statues that keep a pose until the next game (a king kneeling with
+ * its sword laid down) and statues that have fallen for good (a checkmated king). Unlike
+ * `poses` and `hidden` these outlive the sequence; they are cleared on new game / undo.
+ */
+export const endPoses = new Map<string, Pose>();
+export const fallen = new Set<string>();
+
+export function clearEnding(): void {
+  endPoses.clear();
+  fallen.clear();
+}
 
 /** Where every statue was actually drawn last frame (written by the renderer). */
 export const drawn = new Map<string, Pose>();

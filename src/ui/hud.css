@@ -134,3 +134,22 @@ select { background: rgba(14, 21, 37, 0.95); border: 1px solid var(--gold-dim); 
 }
 .overview .quality { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
 .overview .quality select { min-width: 0; padding: 3px 6px; font-size: 12px; text-transform: none; letter-spacing: 0; }
+
+/* ---- post-game summary (Phase 7) */
+.summary-backdrop { position: absolute; inset: 0; display: grid; place-items: end center; padding-bottom: 104px; box-sizing: border-box; background: radial-gradient(ellipse at center, rgba(5, 6, 10, 0.15), rgba(5, 6, 10, 0.55)); pointer-events: none; }
+.summary-backdrop > * { pointer-events: auto; }
+.summary { width: 440px; max-width: calc(100vw - 40px); text-align: center; padding: 22px 26px 16px; animation: summary-in 0.6s ease-out; }
+@keyframes summary-in { from { opacity: 0; transform: translateY(14px) scale(0.98); } to { opacity: 1; transform: none; } }
+.summary-title { font-family: var(--serif); font-variant: small-caps; font-size: 34px; letter-spacing: 0.06em; color: #ffd9a0; text-shadow: 0 0 18px rgba(255, 160, 60, 0.5); }
+.summary-verdict { font-family: var(--serif); font-size: 18px; color: #fbf3e0; margin-top: 2px; }
+.summary-sub { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold-bright); margin-top: 4px; }
+.summary-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 16px 0 12px; padding: 10px 0; border-top: 1px solid var(--gold-dim); border-bottom: 1px solid var(--gold-dim); }
+.summary-stats b { display: block; font-family: var(--serif); font-size: 24px; color: #fbf3e0; font-variant-numeric: tabular-nums; }
+.summary-stats span { font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.summary-captures { display: flex; gap: 6px; align-items: center; justify-content: center; margin-bottom: 6px; }
+.summary-captures .who { font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-right: 6px; min-width: 76px; text-align: right; }
+.summary-captures .none { font-size: 12px; color: var(--muted); font-style: italic; }
+.summary-captures .slot { width: 28px; height: 28px; font-size: 18px; }
+.summary-actions { display: flex; gap: 8px; justify-content: center; margin-top: 14px; }
+.summary-actions .primary { border-color: var(--gold); background: rgba(70, 56, 30, 0.7); color: var(--gold-bright); }
+.summary-reopen { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); }

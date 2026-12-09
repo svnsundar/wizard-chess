@@ -30,6 +30,10 @@ export interface SceneState {
   pendingPromotion: { from: Square; to: Square } | null;
   /** True while the director is playing a sequence. */
   animating: boolean;
+  /** The game's ending: not over, being played out on the board, or finished (summary shown). */
+  ending: 'none' | 'playing' | 'done';
+  /** The player closed the post-game summary to look at the board. */
+  summaryDismissed: boolean;
 }
 
 export interface SceneActions {
@@ -40,6 +44,8 @@ export interface SceneActions {
   setHint(h: SceneState['hint']): void;
   setAnimating(on: boolean): void;
   setPendingPromotion(p: SceneState['pendingPromotion']): void;
+  setEnding(e: SceneState['ending']): void;
+  dismissSummary(on: boolean): void;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -73,6 +79,8 @@ export function createSceneStore(storage: KeyValueStorage | null = null) {
     hint: null,
     animating: false,
     pendingPromotion: null,
+    ending: 'none',
+    summaryDismissed: false,
     updateSettings(patch) {
       const settings = { ...get().settings, ...patch };
       settings.animSpeed = Math.min(2, Math.max(0.5, settings.animSpeed));
@@ -89,6 +97,8 @@ export function createSceneStore(storage: KeyValueStorage | null = null) {
     setHint: (hint) => set({ hint }),
     setAnimating: (animating) => set({ animating }),
     setPendingPromotion: (pendingPromotion) => set({ pendingPromotion }),
+    setEnding: (ending) => set(ending === 'none' ? { ending, summaryDismissed: false } : { ending }),
+    dismissSummary: (summaryDismissed) => set({ summaryDismissed }),
   }));
 }
 

@@ -1,11 +1,12 @@
 import gsap from 'gsap';
 import { fxBus } from '../../fx/fxBus';
-import type { AnimationDirector, PhaseContext } from '../AnimationDirector';
+import type { AnimationDirector, SequenceContext } from '../AnimationDirector';
 import type { Color, PieceType, Square } from '../../engine/types';
 import { squareToWorld, worldToSquare } from '../../scene/coords';
 import { addStrike, approachPoint, FORWARD_LEAN, knockbackPath, STRIKE_GAP, type StrikeInfo, type XZ } from './capture';
 import { angleDelta, planTravel, strideRock, yawToward, type TravelPlan } from './gait';
-import { facing, hidden, poses, takePose, type Pose } from './poses';
+import { cameraCue } from '../../fx/cameraCue';
+import { clearEnding, facing, hidden, poses, takePose, type Pose } from './poses';
 
 /**
  * The movement choreography: every director phase drives a GSAP timeline on the
@@ -15,8 +16,12 @@ import { facing, hidden, poses, takePose, type Pose } from './poses';
  * Captures: the attacker stops one step short, the defender braces, the attacker's
  * own blow lands (hit-stop, shake, sparks, crunch), then the defender either shatters
  * into physics rubble or is knocked back, dragged off the board edge and breaks apart
- * in the dark. The attacker then strides into the square. Castling flourishes and
- * endings arrive in Phase 7.
+ * in the dark. The attacker then strides into the square.
+ *
+ * Promotion: once the pawn stands on the last rank it shudders, cracks open with light
+ * pouring from the seams, bursts, and re-forms as the chosen piece. Check: the threatened
+ * king's eyes flare, the hall turns an ominous red, a low rumble, a slight push-in.
+ * Game endings live in endings.ts.
  */
 
 /** Timings in seconds at speed 1. */
@@ -36,7 +41,16 @@ export const TIMING = {
   shatterHold: 0.62,
   topple: 0.36,
   claimTurn: 0.2,
+  /** The pawn shudders and cracks before it bursts. */
+  promoteCrack: 0.62,
+  /** The new piece grows back to full size. */
+  reform: 0.55,
+  /** Hold on a check so its rumble and flare land before the next move. */
+  checkHold: 0.42,
 };
+
+/** Eye glow of a pawn bursting with light, and of the new piece as it re-forms. */
+export const PROMOTE_GLOW = 5;
 
 /** Eye glow of an attacker in full fury, and of a defender bracing. */
 export const ATTACK_GLOW = 3.1;
@@ -66,10 +80,11 @@ interface Active {
   rookPose: Pose | null;
   rookPlan: TravelPlan | null;
   restYaw: number;
+  promoted: boolean;
 }
 
 /** Play a timeline inside a phase: speed-scaled, skippable, final state guaranteed. */
-function play(ctx: PhaseContext, tl: gsap.core.Timeline, finalize: () => void): Promise<void> {
+export function play(ctx: SequenceContext, tl: gsap.core.Timeline, finalize: () => void): Promise<void> {
   if (ctx.instant) {
     tl.kill();
     finalize();
@@ -95,7 +110,7 @@ function play(ctx: PhaseContext, tl: gsap.core.Timeline, finalize: () => void): 
   });
 }
 
-const timeline = () => gsap.timeline({ paused: true });
+export const timeline = () => gsap.timeline({ paused: true });
 
 /** A knight rearing (nose up) and landing on its forehooves (nose down). */
 const REAR = -FORWARD_LEAN * 0.38;
@@ -149,6 +164,7 @@ export function installSequences(director: AnimationDirector): () => void {
         rookPose,
         rookPlan,
         restYaw: facing(actor.color),
+        promoted: false,
       };
       // AI pieces (not picked up by hand) rise off their plinth first
       if (pose.y < 0.1) {
@@ -404,6 +420,40 @@ export function installSequences(director: AnimationDirector): () => void {
       });
     }),
 
+    // ---------------------------------------------------------------- promote
+    director.on('promote', (ctx) => {
+      const a = active;
+      if (!a || ctx.instant) return;
+      const p = a.pose;
+      const color = a.color;
+      a.promoted = true;
+      p.glow ??= 2.1;
+      p.scale ??= 1;
+      const tl = timeline();
+      const T = TIMING.promoteCrack;
+      // the pawn shudders as cracks open in the stone, light leaking through the seams
+      tl.call(() => fxBus.emit({ type: 'crack', x: p.x, y: 0.55, z: p.z, color }), [], 0);
+      tl.call(() => fxBus.emit({ type: 'crack', x: p.x, y: 0.85, z: p.z, color }), [], T * 0.5);
+      tl.to(p, { glow: PROMOTE_GLOW, y: 0.07, duration: T, ease: 'power2.in' }, 0);
+      const shudders = 7;
+      for (let i = 0; i < shudders; i++) {
+        const amp = 0.025 + 0.05 * (i / shudders);
+        tl.to(p, { roll: (i % 2 ? -1 : 1) * amp, pitch: (i % 3 === 0 ? 1 : -1) * amp * 0.5, duration: (T * 0.75) / shudders, ease: 'sine.inOut' }, T * 0.2 + (i * T * 0.75) / shudders);
+      }
+      // the light bursts out and the pawn is gone
+      tl.to(p, { scale: 1.07, roll: 0, pitch: 0, duration: 0.06, ease: 'power2.out' }, T);
+      tl.call(() => {
+        fxBus.emit({ type: 'promote', x: p.x, z: p.z, color });
+        fxBus.emit({ type: 'shockwave', x: p.x, z: p.z, color });
+      }, [], T + 0.06);
+      return play(ctx, tl, () => {
+        // the chosen piece takes shape inside the light, small at first
+        p.roll = p.pitch = 0;
+        p.scale = 0.72;
+        p.glow = PROMOTE_GLOW;
+      });
+    }),
+
     // ---------------------------------------------------------------- settle
     director.on('settle', (ctx) => {
       const a = active;
@@ -419,9 +469,13 @@ export function installSequences(director: AnimationDirector): () => void {
           tl.to(p, { yaw: p.yaw + back, duration: TIMING.turnBack * (0.5 + Math.abs(back) / Math.PI), ease: 'power2.inOut' }, at + TIMING.settle * 0.5);
         }
       };
-      a.pose.glow = undefined;
       a.pose.clip = undefined;
-      settle(a.pose, 0);
+      if (a.promoted) {
+        // the new piece grows to full size as the light fades from it
+        tl.to(a.pose, { scale: 1, duration: TIMING.reform, ease: 'back.out(2.4)' }, 0);
+        tl.to(a.pose, { glow: 1.6, duration: TIMING.reform * 1.6, ease: 'power2.out' }, 0);
+      } else a.pose.glow = undefined;
+      settle(a.pose, a.promoted ? TIMING.reform * 0.6 : 0);
       if (a.rookPose) settle(a.rookPose, 0.05);
       const release = () => {
         poses.delete(a.moverId);
@@ -430,8 +484,24 @@ export function installSequences(director: AnimationDirector): () => void {
       return play(ctx, tl, release);
     }),
 
+    // ---------------------------------------------------------------- check
+    director.on('check', (ctx) => {
+      // the rules board after the move: find the king that is now threatened
+      const color = ctx.move.color === 'w' ? 'b' : 'w';
+      const king = ctx.model.all().find((x) => x.type === 'k' && x.color === color);
+      if (!king) return;
+      const [x, z] = squareToWorld(king.square);
+      fxBus.emit({ type: 'check', x, z, color });
+      return ctx.wait(TIMING.checkHold * 1000);
+    }),
+
     // Safety: whatever happened, no pose outlives its sequence.
     director.subscribe((e) => {
+      if (e.type === 'sequence-start' && e.command.kind === 'sync') {
+        // a new game, undo or load: fallen kings stand again and the camera is released
+        clearEnding();
+        cameraCue.clear();
+      }
       if (e.type === 'sequence-end') {
         poses.clear();
         hidden.clear();
@@ -443,7 +513,7 @@ export function installSequences(director: AnimationDirector): () => void {
 }
 
 /** Append a piece's journey to the timeline, emitting footfalls / landings on the way. */
-function addTravel(tl: gsap.core.Timeline, p: Pose, plan: TravelPlan, at: number, finals: (() => void)[]) {
+export function addTravel(tl: gsap.core.Timeline, p: Pose, plan: TravelPlan, at: number, finals: (() => void)[]) {
   const seconds = plan.duration / 1000;
   // the statue starts lifted off its plinth; it settles into the gait over the first fifth
   let startY = p.y;
@@ -559,7 +629,7 @@ function recoverFinal(p: Pose, c: CaptureState) {
   p.yaw = p.yaw + angleDelta(p.yaw, yawToward(c.approach.x, c.approach.z, c.victimAt.x, c.victimAt.z));
 }
 
-function unit(x: number, z: number): XZ {
+export function unit(x: number, z: number): XZ {
   const l = Math.hypot(x, z) || 1;
   return { x: x / l, z: z / l };
 }

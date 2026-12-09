@@ -204,6 +204,23 @@ export function Dust({ capacity = 1400 }: { capacity?: number }) {
           case 'topple':
             pool.emit('puff', e.x, e.z, { amount: 1.2 });
             break;
+          case 'crack':
+            pool.emit('sift', e.x, e.z, { y: e.y + 0.2, amount: 0.6 });
+            break;
+          case 'promote':
+            pool.emit('ring', e.x, e.z, { amount: 0.9 });
+            pool.emit('sift', e.x, e.z, { y: 1.3, amount: 1 });
+            break;
+          case 'crumble':
+            pool.emit('burst', e.x, e.z, { amount: 0.8 });
+            pool.emit('sift', e.x, e.z, { y: 1.1, amount: 1 });
+            break;
+          case 'yield':
+            pool.emit('puff', e.x, e.z, { amount: 0.5 });
+            break;
+          case 'doom':
+            pool.emit('ring', e.x, e.z, { amount: 1.4 });
+            break;
         }
       }),
     [pool],

@@ -2,7 +2,7 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { Actor } from '../director/SceneModel';
-import { drawn, facing, hidden, poses } from '../director/choreo/poses';
+import { drawn, endPoses, facing, fallen, hidden, poses } from '../director/choreo/poses';
 import { hitStop } from '../fx/hitStop';
 import { director, gameStore, sceneStore } from '../runtime';
 import { shake } from '../fx/shake';
@@ -71,18 +71,20 @@ function Piece({ actor }: { actor: Actor }) {
     if (!g) return;
     const dt = frameDt * hitStop.scale();
     // broken apart or fallen off the board: the rubble has taken its place
-    const gone = hidden.has(actor.id);
+    const gone = hidden.has(actor.id) || fallen.has(actor.id);
     g.visible = !gone;
     if (blobRef.current) blobRef.current.visible = !gone;
     if (gone) return;
     g.rotation.order = 'YXZ'; // turn, then lean forward/back, then rock side to side
     const t = performance.now();
-    const pose = poses.get(actor.id);
+    const pose = poses.get(actor.id) ?? endPoses.get(actor.id);
     if (pose) {
       // the choreography is driving this statue: show its pose exactly
       g.position.set(pose.x, pose.y, pose.z);
       g.rotation.set(pose.pitch, pose.yaw, pose.roll, 'YXZ');
+      g.scale.setScalar(pose.scale ?? 1);
     } else {
+      g.scale.setScalar(1);
       // at rest on its square; ease there so reconciliation never pops
       const [x, z] = squareToWorld(actor.square);
       // a rook's stomp makes resting statues quiver on their plinths
@@ -111,7 +113,7 @@ function Piece({ actor }: { actor: Actor }) {
     }
     // Eyes and gems brighten when hovered, selected, moving, or when the king is in check.
     const st = gameStore.getState().status;
-    const inCheck = actor.type === 'k' && st.inCheck && st.turn === actor.color && !sceneStore.getState().animating;
+    const inCheck = actor.type === 'k' && st.inCheck && st.turn === actor.color && !sceneStore.getState().animating && !endPoses.has(actor.id);
     let want = GLOW.rest;
     if (pose?.glow !== undefined) want = pose.glow;
     else if (pose && pose.y > -0.2) want = GLOW.moving;

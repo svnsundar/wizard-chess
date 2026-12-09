@@ -39,12 +39,19 @@ function Banner() {
   const turn = useGame((s) => s.status.turn);
   const result = useGame((s) => s.result);
   const animating = useScene((s) => s.animating);
+  const ending = useScene((s) => s.ending);
   const [msg, setMsg] = useState<[string, string] | null>(['New Game: White vs. Black', 'Make your first move']);
 
   useEffect(() => {
-    if (animating) return; // announce once the move has landed
     if (result) {
-      setMsg(resultText(result));
+      // announced while the ending plays out; the summary takes over once it has
+      if (ending === 'playing') setMsg(resultText(result));
+      else if (ending === 'done') setMsg(null);
+      return;
+    }
+    if (animating) {
+      // announce once the move has landed; clear any stale message meanwhile
+      if (historyLength > 0) setMsg(null);
       return;
     }
     if (historyLength === 0) setMsg(['New Game: White vs. Black', 'Make your first move']);
@@ -55,13 +62,103 @@ function Banner() {
     }
     const id = setTimeout(() => setMsg(null), historyLength === 0 ? 6000 : 2200);
     return () => clearTimeout(id);
-  }, [historyLength, inCheck, turn, result, animating]);
+  }, [historyLength, inCheck, turn, result, animating, ending]);
 
   if (!msg) return null;
   return (
     <div className={`banner ${result ? 'final' : ''}`} data-testid="banner">
       <div className="banner-title">{msg[0]}</div>
       <div className="banner-sub">{msg[1]}</div>
+    </div>
+  );
+}
+
+/** Shown once a game's ending has played out: result, numbers, PGN, and what next. */
+function GameSummary() {
+  const ending = useScene((s) => s.ending);
+  const dismissed = useScene((s) => s.summaryDismissed);
+  const g = useGame((s) => s);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => setCopied(false), [g.result]);
+  if (!g.result || ending !== 'done') return null;
+  if (dismissed) {
+    return (
+      <button className="summary-reopen" onClick={() => sceneStore.getState().dismissSummary(false)} data-testid="summary-reopen">
+        Game summary
+      </button>
+    );
+  }
+  const [title, sub] = resultText(g.result);
+  const r = g.result;
+  const winner = r.kind === 'draw' ? null : r.winner;
+  const verdict =
+    g.mode === 'ai' && winner
+      ? winner === g.humanColor
+        ? 'You won!'
+        : 'The computer won this time'
+      : winner
+        ? `${side(winner)} is victorious`
+        : 'Honours even';
+  const clock = g.clockNow();
+  const copyPgn = async () => {
+    try {
+      await navigator.clipboard.writeText(g.pgn());
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+  const rematch = () =>
+    g.mode === 'ai' ? g.newGame({ humanColor: g.humanColor === 'w' ? 'b' : 'w' }) : g.newGame();
+  return (
+    <div className="summary-backdrop">
+      <div className="panel summary" data-testid="summary">
+        <div className="summary-title">{title}</div>
+        <div className="summary-verdict">{verdict}</div>
+        <div className="summary-sub">{sub}</div>
+        <div className="summary-stats">
+          <div>
+            <b data-testid="summary-moves">{Math.ceil(g.history.length / 2)}</b>
+            <span>Moves</span>
+          </div>
+          <div>
+            <b>{g.captured.w.length + g.captured.b.length}</b>
+            <span>Captures</span>
+          </div>
+          <div>
+            <b>{fmtClock(clock.w)}</b>
+            <span>White's time</span>
+          </div>
+          <div>
+            <b>{fmtClock(clock.b)}</b>
+            <span>Black's time</span>
+          </div>
+        </div>
+        {(['w', 'b'] as const).map((c) => (
+          <div key={c} className={`summary-captures tray ${c}`}>
+            <span className="who">{side(c)} lost</span>
+            {g.captured[c].length === 0 ? (
+              <span className="none">nothing</span>
+            ) : (
+              g.captured[c].map((t, i) => (
+                <span key={i} className="slot full">
+                  {GLYPH[t]}
+                </span>
+              ))
+            )}
+          </div>
+        ))}
+        <div className="summary-actions">
+          <button onClick={copyPgn} data-testid="copy-pgn">{copied ? 'PGN copied' : 'Copy PGN'}</button>
+          <button className="primary" onClick={rematch} data-testid="rematch">
+            {g.mode === 'ai' ? 'Rematch (swap sides)' : 'Rematch'}
+          </button>
+          <button onClick={() => g.newGame()} data-testid="new-game">New Game</button>
+        </div>
+        <button className="link" onClick={() => sceneStore.getState().dismissSummary(true)}>
+          Look at the board
+        </button>
+      </div>
     </div>
   );
 }
@@ -297,12 +394,18 @@ export function Hud() {
           <button onClick={() => g.newGame({ humanColor: g.humanColor === 'w' ? 'b' : 'w' })}>Swap sides</button>
         )}
         {g.hasSaved() && g.history.length === 0 && <button onClick={() => g.continueSaved()}>Continue</button>}
+        {g.mode === 'local' && (
+          <button onClick={() => g.agreeDraw()} disabled={!!g.result} title="Both players agree to a draw">
+            ½ Draw
+          </button>
+        )}
         <button className="danger" onClick={() => g.resign()} disabled={!!g.result}>
           ⚑ Surrender
         </button>
       </footer>
 
       <PromotionPicker />
+      <GameSummary />
     </div>
   );
 }

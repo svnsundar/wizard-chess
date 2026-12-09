@@ -1,4 +1,6 @@
+import { cameraCue } from './cameraCue';
 import { fxBus } from './fxBus';
+import { mood } from './mood';
 import { hitStop } from './hitStop';
 import { shake } from './shake';
 
@@ -34,6 +36,22 @@ export function bindShake(): () => void {
         break;
       case 'fall':
         shake.add(SHAKE.fall);
+        break;
+      case 'check':
+        mood.flare(0.9);
+        cameraCue.pushIn(1);
+        shake.tremble(0.25);
+        break;
+      case 'doom':
+        mood.flare(1);
+        shake.add(0.45);
+        shake.tremble(0.6);
+        break;
+      case 'crumble':
+        shake.add(0.3);
+        break;
+      case 'promote':
+        shake.add(0.28);
         break;
       case 'hitstop':
         hitStop.trigger(e.ms);
