@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { AI_LEVELS, AI_LEVEL_ORDER, type AiLevelId } from '../engine/ai';
 import type { GameResult, PieceType, PromotionPiece } from '../engine/types';
 import { choosePromotion } from '../input/selection';
-import { director, gameStore, sceneStore, useGame, useScene } from '../runtime';
+import { director, gameStore, netStore, sceneStore, useGame, useNet, useScene } from '../runtime';
 import { requestHint } from './actions';
+import { NetBar } from './TwoDevices';
 import { CAMERA_PRESETS } from '../scene/cameraPresets';
 
 const deps = { game: gameStore, scene: sceneStore, director };
@@ -40,7 +41,10 @@ function Banner() {
   const result = useGame((s) => s.result);
   const animating = useScene((s) => s.animating);
   const ending = useScene((s) => s.ending);
-  const [msg, setMsg] = useState<[string, string] | null>(['New Game: White vs. Black', 'Make your first move']);
+  const mode = useGame((s) => s.mode);
+  const humanColor = useGame((s) => s.humanColor);
+  const firstMove = mode === 'online' ? (humanColor === 'w' ? 'You play White: make the first move' : 'You play Black: White moves first') : 'Make your first move';
+  const [msg, setMsg] = useState<[string, string] | null>(['New Game: White vs. Black', firstMove]);
 
   useEffect(() => {
     if (result) {
@@ -54,7 +58,7 @@ function Banner() {
       if (historyLength > 0) setMsg(null);
       return;
     }
-    if (historyLength === 0) setMsg(['New Game: White vs. Black', 'Make your first move']);
+    if (historyLength === 0) setMsg(['New Game: White vs. Black', firstMove]);
     else if (inCheck) setMsg(['Check', `${side(turn)} king is threatened`]);
     else {
       setMsg(null);
@@ -62,7 +66,7 @@ function Banner() {
     }
     const id = setTimeout(() => setMsg(null), historyLength === 0 ? 6000 : 2200);
     return () => clearTimeout(id);
-  }, [historyLength, inCheck, turn, result, animating, ending]);
+  }, [historyLength, inCheck, turn, result, animating, ending, firstMove]);
 
   if (!msg) return null;
   return (
@@ -78,6 +82,7 @@ function GameSummary() {
   const ending = useScene((s) => s.ending);
   const dismissed = useScene((s) => s.summaryDismissed);
   const g = useGame((s) => s);
+  const room = useNet((s) => s.room);
   const [copied, setCopied] = useState(false);
   useEffect(() => setCopied(false), [g.result]);
   if (!g.result || ending !== 'done') return null;
@@ -92,10 +97,12 @@ function GameSummary() {
   const r = g.result;
   const winner = r.kind === 'draw' ? null : r.winner;
   const verdict =
-    g.mode === 'ai' && winner
+    g.mode !== 'local' && winner
       ? winner === g.humanColor
         ? 'You won!'
-        : 'The computer won this time'
+        : g.mode === 'ai'
+          ? 'The computer won this time'
+          : 'Your friend won this time'
       : winner
         ? `${side(winner)} is victorious`
         : 'Honours even';
@@ -108,8 +115,28 @@ function GameSummary() {
       setCopied(false);
     }
   };
+  const online = g.mode === 'online';
+  const askedRematch = !!room && room.rematch.includes(room.you);
+  const theyAskedRematch = !!room && room.rematch.some((c) => c !== room.you);
   const rematch = () =>
-    g.mode === 'ai' ? g.newGame({ humanColor: g.humanColor === 'w' ? 'b' : 'w' }) : g.newGame();
+    online
+      ? netStore.getState().rematch()
+      : g.mode === 'ai'
+        ? g.newGame({ humanColor: g.humanColor === 'w' ? 'b' : 'w' })
+        : g.newGame();
+  const rematchLabel = online
+    ? askedRematch
+      ? 'Waiting for your friend…'
+      : theyAskedRematch
+        ? 'Rematch: your friend is ready'
+        : 'Rematch (swap sides)'
+    : g.mode === 'ai'
+      ? 'Rematch (swap sides)'
+      : 'Rematch';
+  const newGame = () => {
+    if (!online) return g.newGame();
+    netStore.getState().leave(); // back to the title screen (see bindTwoDeviceFlow)
+  };
   return (
     <div className="summary-backdrop">
       <div className="panel summary" data-testid="summary">
@@ -150,10 +177,10 @@ function GameSummary() {
         ))}
         <div className="summary-actions">
           <button onClick={copyPgn} data-testid="copy-pgn">{copied ? 'PGN copied' : 'Copy PGN'}</button>
-          <button className="primary" onClick={rematch} data-testid="rematch">
-            {g.mode === 'ai' ? 'Rematch (swap sides)' : 'Rematch'}
+          <button className="primary" onClick={rematch} disabled={askedRematch || (online && !room)} data-testid="rematch">
+            {rematchLabel}
           </button>
-          <button onClick={() => g.newGame()} data-testid="new-game">New Game</button>
+          <button onClick={newGame} data-testid="new-game">{online ? 'Leave' : 'New Game'}</button>
         </div>
         <button className="link" onClick={() => sceneStore.getState().dismissSummary(true)}>
           Look at the board
@@ -210,7 +237,10 @@ export function Hud() {
   const [hinting, setHinting] = useState(false);
   const movesRef = useRef<HTMLOListElement>(null);
   const clock = g.clockNow();
-  const humanTurn = g.mode === 'ai' && g.status.turn === g.humanColor;
+  const room = useNet((s) => s.room);
+  const online = g.mode === 'online';
+  const humanTurn = g.mode !== 'local' && g.status.turn === g.humanColor;
+  const opponentHere = !!room && room.seats[g.humanColor === 'w' ? 'b' : 'w'].connected;
 
   useEffect(() => {
     const el = movesRef.current;
@@ -219,7 +249,9 @@ export function Hud() {
 
   const subtitle = g.result
     ? resultText(g.result).join(' · ')
-    : g.aiThinking
+    : online && !humanTurn
+      ? 'Your friend is thinking…'
+      : g.aiThinking
       ? 'The opponent is plotting…'
       : g.history.length === 0
         ? 'Match start · prepare your pieces'
@@ -257,8 +289,17 @@ export function Hud() {
           <span className="clock" title="Thinking time for the side to move">
             {fmtClock(clock[g.status.turn])}
           </span>
-          <span className={`pill opp ${g.mode}`}>
-            {g.mode === 'ai' ? `AI: ${AI_LEVELS[g.aiLevel].label}` : 'Pass and play'}
+          <span className={`pill opp ${g.mode}`} data-testid="opponent">
+            {g.mode === 'ai' ? (
+              `AI: ${AI_LEVELS[g.aiLevel].label}`
+            ) : online ? (
+              <>
+                <i className={`net-dot ${opponentHere ? 'on' : 'off'}`} title={opponentHere ? 'Your friend is connected' : 'Your friend is not connected'} />
+                Two devices{room ? ` · ${room.code}` : ''}
+              </>
+            ) : (
+              'Pass and play'
+            )}
           </span>
         </div>
         <div className="cams">
@@ -276,6 +317,7 @@ export function Hud() {
       </header>
 
       <Banner />
+      <NetBar />
 
       <aside className="left">
         <section className="panel history">
@@ -333,28 +375,32 @@ export function Hud() {
       </aside>
 
       <footer className="dock">
-        <label>
-          <span>Game mode</span>
-          <select value={g.mode} onChange={(e) => g.newGame({ mode: e.target.value as 'ai' | 'local' })}>
-            <option value="ai">vs AI</option>
-            <option value="local">Pass and play</option>
-          </select>
-        </label>
-        <label>
-          <span>Difficulty</span>
-          <select
-            value={g.aiLevel}
-            onChange={(e) => g.setAiLevel(e.target.value as AiLevelId)}
-            disabled={g.mode !== 'ai'}
-          >
-            {AI_LEVEL_ORDER.map((id) => (
-              <option key={id} value={id}>
-                {AI_LEVELS[id].label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="sep" />
+        {!online && (
+          <>
+            <label>
+              <span>Game mode</span>
+              <select value={g.mode} onChange={(e) => g.newGame({ mode: e.target.value as 'ai' | 'local' })}>
+                <option value="ai">vs AI</option>
+                <option value="local">Pass and play</option>
+              </select>
+            </label>
+            <label>
+              <span>Difficulty</span>
+              <select
+                value={g.aiLevel}
+                onChange={(e) => g.setAiLevel(e.target.value as AiLevelId)}
+                disabled={g.mode !== 'ai'}
+              >
+                {AI_LEVEL_ORDER.map((id) => (
+                  <option key={id} value={id}>
+                    {AI_LEVELS[id].label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="sep" />
+          </>
+        )}
         <label>
           <span>Animation speed</span>
           <div className="stepper">
@@ -376,25 +422,53 @@ export function Hud() {
           Instant
         </label>
         <div className="sep" />
-        <button onClick={() => g.undo()} disabled={g.history.length === 0}>
-          Undo
-        </button>
-        <button onClick={hint} disabled={!g.isHumanTurn() || hinting} data-testid="hint">
-          {hinting ? 'Thinking…' : '✦ Hint'}
-        </button>
-        <button onClick={() => g.newGame()}>New Game</button>
+        {!online && (
+          <>
+            <button onClick={() => g.undo()} disabled={g.history.length === 0}>
+              Undo
+            </button>
+            <button onClick={hint} disabled={!g.isHumanTurn() || hinting} data-testid="hint">
+              {hinting ? 'Thinking…' : '✦ Hint'}
+            </button>
+            <button onClick={() => g.newGame()}>New Game</button>
+          </>
+        )}
         {g.mode === 'ai' && (
           <button onClick={() => g.newGame({ humanColor: g.humanColor === 'w' ? 'b' : 'w' })}>Swap sides</button>
         )}
-        {g.hasSaved() && g.history.length === 0 && <button onClick={() => g.continueSaved()}>Continue</button>}
+        {!online && g.hasSaved() && g.history.length === 0 && <button onClick={() => g.continueSaved()}>Continue</button>}
         {g.mode === 'local' && (
           <button onClick={() => g.agreeDraw()} disabled={!!g.result} title="Both players agree to a draw">
             ½ Draw
           </button>
         )}
-        <button className="danger" onClick={() => g.resign()} disabled={!!g.result}>
+        {online && (
+          <button
+            onClick={() => netStore.getState().draw('offer')}
+            disabled={!!g.result || !room || room.drawOffer === room.you}
+            title="Offer your friend a draw"
+            data-testid="offer-draw"
+          >
+            ½ Offer draw
+          </button>
+        )}
+        <button
+          className="danger"
+          onClick={() => (online ? netStore.getState().resign() : g.resign())}
+          disabled={!!g.result}
+          data-testid="surrender"
+        >
           ⚑ Surrender
         </button>
+        {online && (
+          <button
+            onClick={() => netStore.getState().leave()}
+            title={g.result ? 'Leave the game' : 'Leave the game (counts as surrendering)'}
+            data-testid="leave"
+          >
+            Leave
+          </button>
+        )}
         <button onClick={() => sceneStore.getState().openSettings(true)} data-testid="open-settings">
           ⚙ Settings
         </button>

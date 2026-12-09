@@ -11,9 +11,18 @@ import {
   type MoveInput,
   type MoveRecord,
   type PieceType,
+  type PromotionPiece,
+  type Square,
 } from './types';
 
-export type GameMode = 'ai' | 'local';
+const uciToInput = (uci: string): MoveInput => ({
+  from: uci.slice(0, 2) as Square,
+  to: uci.slice(2, 4) as Square,
+  ...(uci.length > 4 ? { promotion: uci[4] as PromotionPiece } : {}),
+});
+
+/** Against the computer, pass and play on one screen, or one side each on two devices. */
+export type GameMode = 'ai' | 'local' | 'online';
 
 /** What the rules layer tells the animation layer after committing a change. */
 export type CommitEvent =
@@ -34,7 +43,7 @@ export interface GameState {
   status: GameStatus;
   result: GameResult | null;
   mode: GameMode;
-  /** In AI mode, the side the person plays. */
+  /** Against the computer or on two devices, the side the person at this screen plays. */
   humanColor: Color;
   aiLevel: AiLevelId;
   aiThinking: boolean;
@@ -49,6 +58,13 @@ export interface GameActions {
   newGame(opts?: Partial<Pick<GameState, 'mode' | 'humanColor' | 'aiLevel'>>): void;
   /** Human move. Rejected when illegal, game over, or it's the AI's turn. */
   tryMove(input: MoveInput): MoveRecord | null;
+  /**
+   * Two devices: bring the board in line with the server's move list (UCI) and result.
+   * New moves at the end play out as moves (with `animate`); anything else reloads the
+   * position. Moves this device made that the server hasn't confirmed yet are kept,
+   * unless `force` says the server refused them.
+   */
+  syncOnline(moves: readonly string[], result: GameResult | null, opts?: { animate?: boolean; force?: boolean }): SyncOutcome;
   /** Move from the AI driver. Only accepted on the AI's turn. */
   applyAiMove(input: MoveInput): MoveRecord | null;
   /** Vs AI: takes back to the person's previous turn. Local: one ply. */
@@ -71,6 +87,20 @@ export interface GameActions {
   /** Live clock reading including the current turn's running time. */
   clockNow(now?: number): { w: number; b: number };
   subscribeCommits(fn: (e: CommitEvent) => void): () => void;
+}
+
+export type SyncOutcome = 'same' | 'appended' | 'ahead' | 'reloaded';
+
+/**
+ * How a local move list relates to the server's: identical, behind (the server has
+ * further moves), ahead (this device has moves the server hasn't confirmed yet), or
+ * different.
+ */
+export function compareMoves(local: readonly string[], server: readonly string[]): 'same' | 'behind' | 'ahead' | 'diverged' {
+  const n = Math.min(local.length, server.length);
+  for (let i = 0; i < n; i++) if (local[i] !== server[i]) return 'diverged';
+  if (local.length === server.length) return 'same';
+  return local.length < server.length ? 'behind' : 'ahead';
 }
 
 export type GameStore = StoreApi<GameState & GameActions>;
@@ -108,6 +138,8 @@ export function createGameStore(opts: GameStoreOptions = {}): GameStore {
 
     const persist = () => {
       const s = get();
+      // a game on two devices lives on the server; leave any saved game here alone
+      if (s.mode === 'online') return;
       if (s.result) {
         clearSave(storage); // finished games aren't offered for "Continue"
         return;
@@ -115,7 +147,7 @@ export function createGameStore(opts: GameStoreOptions = {}): GameStore {
       const clock = s.clockNow();
       const session: SavedSession = {
         game: game.save(),
-        mode: s.mode,
+        mode: s.mode as SavedSession['mode'],
         humanColor: s.humanColor,
         aiLevel: s.aiLevel,
         clock,
@@ -182,6 +214,37 @@ export function createGameStore(opts: GameStoreOptions = {}): GameStore {
         return commitMove(input);
       },
 
+      syncOnline(moves, result, o = {}) {
+        const local = game.history().map((h) => h.lan);
+        let rel = compareMoves(local, moves);
+        if ((rel === 'ahead' && o.force) || (rel === 'behind' && o.animate === false)) rel = 'diverged';
+        let outcome: SyncOutcome = rel === 'same' ? 'same' : rel === 'ahead' ? 'ahead' : 'appended';
+        if (rel === 'behind') {
+          for (const uci of moves.slice(local.length)) {
+            if (!commitMove(uciToInput(uci))) {
+              outcome = 'reloaded';
+              break;
+            }
+          }
+        }
+        if (rel === 'diverged' || outcome === 'reloaded') {
+          game.reset();
+          for (const uci of moves) if (!game.move(uciToInput(uci))) break;
+          set({ clock: { ...get().clock, turnStartedAt: now() } });
+          resetTo('load');
+          outcome = 'reloaded';
+        }
+        if (rel !== 'ahead' && JSON.stringify(result) !== JSON.stringify(get().result)) {
+          const s = get();
+          set((st) => ({
+            result,
+            clock: result ? bankClock(s.clock, game.turn(), now()) : { ...s.clock, turnStartedAt: s.clock.turnStartedAt ?? now() },
+            revision: st.revision + 1,
+          }));
+        }
+        return outcome;
+      },
+
       applyAiMove(input) {
         const s = get();
         if (s.mode !== 'ai' || game.turn() === s.humanColor) return null;
@@ -190,7 +253,7 @@ export function createGameStore(opts: GameStoreOptions = {}): GameStore {
 
       undo() {
         const s = get();
-        if (game.history().length === 0) return false;
+        if (game.history().length === 0 || s.mode === 'online') return false;
         if (s.mode === 'ai') {
           // Take back until it's the person's turn again, with at least one of their
           // moves undone (handles "AI hasn't replied yet" and "AI already replied").
@@ -215,7 +278,7 @@ export function createGameStore(opts: GameStoreOptions = {}): GameStore {
       resign(color) {
         const s = get();
         if (s.result) return;
-        const loser = color ?? (s.mode === 'ai' ? s.humanColor : game.turn());
+        const loser = color ?? (s.mode === 'local' ? game.turn() : s.humanColor);
         const clock = bankClock(s.clock, game.turn(), now());
         set((st) => ({
           result: { kind: 'resignation', winner: opposite(loser) },
@@ -288,6 +351,7 @@ export function createGameStore(opts: GameStoreOptions = {}): GameStore {
         const s = get();
         if (s.result) return false;
         return s.mode === 'local' || game.turn() === s.humanColor;
+
       },
       board: () => game.board(),
       pgn: () => game.pgn(),

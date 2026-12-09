@@ -6,6 +6,7 @@ import { StockfishClient, createWorkerTransport } from './engine/ai';
 import { attachAiDriver } from './engine/aiDriver';
 import { createGameStore } from './engine/gameStore';
 import { browserStorage } from './engine/persistence';
+import { createNetClient } from './net/netClient';
 
 /** App-wide singletons: the rules store, the scene store, the director and the AI. */
 const storage = browserStorage();
@@ -13,6 +14,8 @@ export const gameStore = createGameStore({ storage });
 export const sceneStore = createSceneStore(storage);
 export const { director } = bindDirector(gameStore, sceneStore);
 bindViewSide(gameStore, sceneStore);
+/** Two-device play: the connection to the game server on the computer hosting the game. */
+export const netStore = createNetClient({ game: gameStore, storage });
 
 let client: StockfishClient | null = null;
 export function stockfish(): StockfishClient {
@@ -52,3 +55,4 @@ attachAiDriver(gameStore, {
 
 export const useGame = <T>(sel: (s: ReturnType<typeof gameStore.getState>) => T) => useStore(gameStore, sel);
 export const useScene = <T>(sel: (s: ReturnType<typeof sceneStore.getState>) => T) => useStore(sceneStore, sel);
+export const useNet = <T>(sel: (s: ReturnType<typeof netStore.getState>) => T) => useStore(netStore, sel);

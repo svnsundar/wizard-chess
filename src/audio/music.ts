@@ -26,7 +26,7 @@ export interface MoodInput {
   inCheck: boolean;
   result: { kind: 'checkmate' | 'resignation'; winner: 'w' | 'b' } | { kind: 'draw' } | null;
   ending: 'none' | 'playing' | 'done';
-  mode: 'ai' | 'local';
+  mode: 'ai' | 'local' | 'online';
   humanColor: 'w' | 'b';
 }
 
