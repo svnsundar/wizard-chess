@@ -1,0 +1,274 @@
+import { boardFromFen } from '../engine/GameController';
+import type { BoardMap, MoveRecord } from '../engine/types';
+import { captureOutcome, phasesFor, type CaptureOutcome, type Phase } from './phases';
+import { SceneModel, type Correction } from './SceneModel';
+
+export type DirectorCommand =
+  | { kind: 'move'; move: MoveRecord }
+  /** Snap the scene to a known board (undo, load, new game). */
+  | { kind: 'sync'; board: BoardMap; reason: 'undo' | 'load' | 'new-game' | 'other' };
+
+export interface PhaseContext {
+  readonly phase: Phase;
+  readonly move: MoveRecord;
+  readonly outcome: CaptureOutcome | null;
+  readonly model: SceneModel;
+  /** Actor id of the moving piece (stable across the whole sequence). */
+  readonly moverId: string | null;
+  /** Actor id of the captured piece, if any. */
+  readonly victimId: string | null;
+  /** Actor id of the castling rook, if any. */
+  readonly rookId: string | null;
+  /** When true the handler must apply its end state immediately and not wait. */
+  readonly instant: boolean;
+  /** Current animation speed multiplier (0.5–2). */
+  readonly speed: number;
+  /** Wait `ms` of animation time (scaled by speed). Resolves at once when skipped. */
+  wait(ms: number): Promise<void>;
+  /** True once this sequence has been told to finish instantly. */
+  isSkipped(): boolean;
+}
+
+/** Visual work for a phase. Purely cosmetic: the director owns all logical state changes. */
+export type PhaseHandler = (ctx: PhaseContext) => void | Promise<void>;
+
+export type DirectorEvent =
+  | { type: 'sequence-start'; command: DirectorCommand }
+  | { type: 'phase'; phase: Phase; move: MoveRecord }
+  | { type: 'sequence-end'; command: DirectorCommand; corrections: Correction[] }
+  | { type: 'handler-error'; phase: Phase; error: unknown }
+  | { type: 'idle' };
+
+export interface DirectorOptions {
+  /** Live board from the rules engine; reconciled against when the queue drains. */
+  rulesBoard: () => BoardMap;
+  initialBoard?: BoardMap;
+  rand?: () => number;
+  setTimeout?: (fn: () => void, ms: number) => unknown;
+  clearTimeout?: (handle: unknown) => void;
+}
+
+interface Running {
+  command: DirectorCommand;
+  skipped: boolean;
+  wakers: Set<() => void>;
+}
+
+/**
+ * Plays rules-engine moves as cinematic sequences, one at a time, through explicit
+ * phases. The rules engine has already committed every move it receives, so nothing
+ * that happens here (skips, errors, interruptions) can affect the game itself, and
+ * the scene is always reconciled back to the rules board afterwards.
+ */
+export class AnimationDirector {
+  readonly model: SceneModel;
+  private queue: DirectorCommand[] = [];
+  private running: Running | null = null;
+  private handlers = new Map<Phase, PhaseHandler[]>();
+  private listeners = new Set<(e: DirectorEvent) => void>();
+  private idleWaiters: (() => void)[] = [];
+  private skipQueued = false;
+  private _speed = 1;
+  private _instant = false;
+  private opts: Required<Omit<DirectorOptions, 'initialBoard'>>;
+
+  constructor(options: DirectorOptions) {
+    this.opts = {
+      rulesBoard: options.rulesBoard,
+      rand: options.rand ?? Math.random,
+      setTimeout: options.setTimeout ?? ((fn, ms) => globalThis.setTimeout(fn, ms)),
+      clearTimeout:
+        options.clearTimeout ?? ((h) => globalThis.clearTimeout(h as ReturnType<typeof setTimeout>)),
+    };
+    this.model = new SceneModel(options.initialBoard ?? options.rulesBoard());
+  }
+
+  // ------------------------------------------------------------- configuration
+
+  get speed(): number {
+    return this._speed;
+  }
+  setSpeed(speed: number): void {
+    this._speed = Math.min(2, Math.max(0.5, speed));
+  }
+
+  get instant(): boolean {
+    return this._instant;
+  }
+  setInstant(on: boolean): void {
+    this._instant = on;
+    if (on) this.skipCurrent();
+  }
+
+  /** Register visual work for a phase. Returns an unregister function. */
+  on(phase: Phase, handler: PhaseHandler): () => void {
+    const list = this.handlers.get(phase) ?? [];
+    list.push(handler);
+    this.handlers.set(phase, list);
+    return () => {
+      const l = this.handlers.get(phase);
+      if (l) l.splice(l.indexOf(handler) >>> 0, 1);
+    };
+  }
+
+  subscribe(listener: (e: DirectorEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  // ------------------------------------------------------------------ control
+
+  enqueue(command: DirectorCommand): void {
+    this.queue.push(command);
+    if (!this.running) void this.pump();
+  }
+
+  /** Finish the current sequence instantly (click / Space). */
+  skipCurrent(): void {
+    const r = this.running;
+    if (!r || r.skipped) return;
+    r.skipped = true;
+    for (const wake of r.wakers) wake();
+    r.wakers.clear();
+  }
+
+  /** Finish everything queued instantly. */
+  skipAll(): void {
+    this.skipQueued = true;
+    this.skipCurrent();
+  }
+
+  /** Abandon queued work and snap straight to `board` (used by undo / load / new game). */
+  interrupt(board: BoardMap, reason: Extract<DirectorCommand, { kind: 'sync' }>['reason']): void {
+    this.queue = [];
+    this.skipCurrent();
+    this.enqueue({ kind: 'sync', board, reason });
+  }
+
+  isBusy(): boolean {
+    return this.running !== null || this.queue.length > 0;
+  }
+
+  pending(): number {
+    return this.queue.length + (this.running ? 1 : 0);
+  }
+
+  /** Resolves when the queue is empty and the scene has been reconciled. */
+  whenIdle(): Promise<void> {
+    if (!this.isBusy()) return Promise.resolve();
+    return new Promise((res) => this.idleWaiters.push(res));
+  }
+
+  // ---------------------------------------------------------------- internals
+
+  private emit(e: DirectorEvent): void {
+    for (const l of this.listeners) {
+      try {
+        l(e);
+      } catch {
+        // listeners are observers; they never break the director
+      }
+    }
+  }
+
+  private async pump(): Promise<void> {
+    while (this.queue.length > 0) {
+      const command = this.queue.shift()!;
+      const running: Running = {
+        command,
+        skipped: this._instant || this.skipQueued,
+        wakers: new Set(),
+      };
+      this.running = running;
+      this.emit({ type: 'sequence-start', command });
+
+      let target: BoardMap;
+      if (command.kind === 'move') {
+        await this.playMove(command.move, running);
+        target = boardFromFen(command.move.fenAfter);
+      } else {
+        target = command.board;
+      }
+
+      const corrections = this.model.reconcile(target);
+      this.running = null;
+      this.emit({ type: 'sequence-end', command, corrections });
+    }
+    this.skipQueued = false;
+    // Final safety net: whatever happened, end on exactly the rules engine's board.
+    this.model.reconcile(this.opts.rulesBoard());
+    this.emit({ type: 'idle' });
+    const waiters = this.idleWaiters;
+    this.idleWaiters = [];
+    for (const w of waiters) w();
+  }
+
+  private async playMove(move: MoveRecord, running: Running): Promise<void> {
+    const outcome = move.capturedSquare ? captureOutcome(move, this.opts.rand) : null;
+    const phases = phasesFor(move, outcome ?? 'shatter');
+    const moverId = this.model.at(move.from)?.id ?? null;
+    const victimId = move.capturedSquare ? (this.model.at(move.capturedSquare)?.id ?? null) : null;
+    const rookId = move.rookMove ? (this.model.at(move.rookMove.from)?.id ?? null) : null;
+
+    for (const phase of phases) {
+      const ctx: PhaseContext = {
+        phase,
+        move,
+        outcome,
+        model: this.model,
+        moverId,
+        victimId,
+        rookId,
+        instant: running.skipped,
+        speed: this._speed,
+        wait: (ms) => this.wait(ms, running),
+        isSkipped: () => running.skipped,
+      };
+      this.emit({ type: 'phase', phase, move });
+      for (const h of this.handlers.get(phase) ?? []) {
+        try {
+          await h(ctx);
+        } catch (error) {
+          this.emit({ type: 'handler-error', phase, error });
+          // A broken animation must never leave the board wrong: finish instantly.
+          this.skipCurrent();
+        }
+      }
+      this.applyLogical(phase, move, moverId, victimId, rookId);
+    }
+  }
+
+  /** The only place a move changes the scene model. */
+  private applyLogical(
+    phase: Phase,
+    move: MoveRecord,
+    moverId: string | null,
+    victimId: string | null,
+    rookId: string | null,
+  ): void {
+    if ((phase === 'shatter' || phase === 'knockback') && victimId) {
+      this.model.remove(victimId);
+    }
+    if (phase === 'claim') {
+      if (moverId) {
+        this.model.place(moverId, move.to);
+        if (move.promotion) this.model.retype(moverId, move.promotion);
+      }
+      if (rookId && move.rookMove) this.model.place(rookId, move.rookMove.to);
+    }
+  }
+
+  private wait(ms: number, running: Running): Promise<void> {
+    if (running.skipped || ms <= 0) return Promise.resolve();
+    return new Promise((resolve) => {
+      let handle: unknown;
+      const wake = () => {
+        this.opts.clearTimeout(handle);
+        running.wakers.delete(wake);
+        resolve();
+      };
+      running.wakers.add(wake);
+      handle = this.opts.setTimeout(wake, ms / this._speed);
+    });
+  }
+}
