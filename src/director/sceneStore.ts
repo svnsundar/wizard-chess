@@ -24,6 +24,8 @@ export interface SceneState {
   hovered: Square | null;
   legalTargets: Square[];
   hint: { from: Square; to: Square } | null;
+  /** A pawn move waiting for the player to pick a promotion piece. */
+  pendingPromotion: { from: Square; to: Square } | null;
   /** True while the director is playing a sequence. */
   animating: boolean;
 }
@@ -35,6 +37,7 @@ export interface SceneActions {
   hover(square: Square | null): void;
   setHint(h: SceneState['hint']): void;
   setAnimating(on: boolean): void;
+  setPendingPromotion(p: SceneState['pendingPromotion']): void;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -66,6 +69,7 @@ export function createSceneStore(storage: KeyValueStorage | null = null) {
     legalTargets: [],
     hint: null,
     animating: false,
+    pendingPromotion: null,
     updateSettings(patch) {
       const settings = { ...get().settings, ...patch };
       settings.animSpeed = Math.min(2, Math.max(0.5, settings.animSpeed));
@@ -81,6 +85,7 @@ export function createSceneStore(storage: KeyValueStorage | null = null) {
     hover: (hovered) => set({ hovered }),
     setHint: (hint) => set({ hint }),
     setAnimating: (animating) => set({ animating }),
+    setPendingPromotion: (pendingPromotion) => set({ pendingPromotion }),
   }));
 }
 

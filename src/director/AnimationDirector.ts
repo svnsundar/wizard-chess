@@ -37,6 +37,8 @@ export type DirectorEvent =
   | { type: 'phase'; phase: Phase; move: MoveRecord }
   | { type: 'sequence-end'; command: DirectorCommand; corrections: Correction[] }
   | { type: 'handler-error'; phase: Phase; error: unknown }
+  /** The scene model changed (a capture resolved, a piece claimed its square, a reconcile). */
+  | { type: 'model' }
   | { type: 'idle' };
 
 export interface DirectorOptions {
@@ -192,11 +194,12 @@ export class AnimationDirector {
 
       const corrections = this.model.reconcile(target);
       this.running = null;
+      if (corrections.length > 0 || command.kind === 'sync') this.emit({ type: 'model' });
       this.emit({ type: 'sequence-end', command, corrections });
     }
     this.skipQueued = false;
     // Final safety net: whatever happened, end on exactly the rules engine's board.
-    this.model.reconcile(this.opts.rulesBoard());
+    if (this.model.reconcile(this.opts.rulesBoard()).length > 0) this.emit({ type: 'model' });
     this.emit({ type: 'idle' });
     const waiters = this.idleWaiters;
     this.idleWaiters = [];
@@ -234,7 +237,7 @@ export class AnimationDirector {
           this.skipCurrent();
         }
       }
-      this.applyLogical(phase, move, moverId, victimId, rookId);
+      if (this.applyLogical(phase, move, moverId, victimId, rookId)) this.emit({ type: 'model' });
     }
   }
 
@@ -245,9 +248,10 @@ export class AnimationDirector {
     moverId: string | null,
     victimId: string | null,
     rookId: string | null,
-  ): void {
+  ): boolean {
     if ((phase === 'shatter' || phase === 'knockback') && victimId) {
       this.model.remove(victimId);
+      return true;
     }
     if (phase === 'claim') {
       if (moverId) {
@@ -255,7 +259,9 @@ export class AnimationDirector {
         if (move.promotion) this.model.retype(moverId, move.promotion);
       }
       if (rookId && move.rookMove) this.model.place(rookId, move.rookMove.to);
+      return true;
     }
+    return false;
   }
 
   private wait(ms: number, running: Running): Promise<void> {

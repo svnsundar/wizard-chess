@@ -254,7 +254,9 @@ export function createGameStore(opts: GameStoreOptions = {}): GameStore {
       },
 
       hasSaved() {
-        return readSave(storage) !== null;
+        // Only worth offering when the save differs from what is already on the board.
+        const saved = readSave(storage);
+        return saved !== null && saved.game.fen !== game.fen();
       },
 
       continueSaved() {

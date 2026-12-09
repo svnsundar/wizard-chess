@@ -1,0 +1,102 @@
+import { OrbitControls } from '@react-three/drei';
+import { useFrame, useThree } from '@react-three/fiber';
+import { useEffect, useRef } from 'react';
+import * as THREE from 'three';
+import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
+import { useGame, useScene } from '../runtime';
+import { ORBIT_LIMITS, cinematicPose, presetPose } from './cameraPresets';
+import { squareToWorld } from './coords';
+
+const tmpPos = new THREE.Vector3();
+const tmpTarget = new THREE.Vector3();
+
+/**
+ * Smoothly eases between camera presets, allows limited orbit and zoom, drifts slowly
+ * in the cinematic preset, and leans gently toward a selected piece.
+ */
+export function CameraRig() {
+  const controls = useRef<OrbitControlsImpl>(null);
+  const preset = useScene((s) => s.cameraPreset);
+  const selected = useScene((s) => s.selected);
+  const mode = useGame((s) => s.mode);
+  const humanColor = useGame((s) => s.humanColor);
+  const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
+  // In pass-and-play the view stays on white's side (no dizzying flips); vs AI it's the player's side.
+  const side = mode === 'ai' ? humanColor : 'w';
+
+  const transition = useRef(true);
+  const focus = useRef(new THREE.Vector3());
+  const baseTarget = useRef(new THREE.Vector3());
+
+  useEffect(() => {
+    transition.current = true;
+  }, [preset, side]);
+
+  useEffect(() => {
+    const c = controls.current;
+    if (!c) return;
+    const cancel = () => {
+      if (preset !== 'cinematic') transition.current = false;
+    };
+    c.addEventListener('start', cancel);
+    return () => c.removeEventListener('start', cancel);
+  }, [preset]);
+
+  useEffect(() => {
+    const c = controls.current;
+    if (!c) return;
+    const base = side === 'w' ? 0 : Math.PI;
+    if (preset === 'top-down' || preset === 'cinematic') {
+      c.minAzimuthAngle = -Infinity;
+      c.maxAzimuthAngle = Infinity;
+    } else {
+      const center = preset === 'isometric' ? base + Math.PI / 4 : base;
+      const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+      c.minAzimuthAngle = wrap(center - ORBIT_LIMITS.azimuthRange);
+      c.maxAzimuthAngle = wrap(center + ORBIT_LIMITS.azimuthRange);
+    }
+  }, [preset, side]);
+
+  useFrame(({ clock }, dt) => {
+    const c = controls.current;
+    if (!c) return;
+    const pose = preset === 'cinematic' ? cinematicPose(clock.elapsedTime, side) : presetPose(preset, side);
+
+    // Lean toward the selected piece (player view only, subtle).
+    if (selected && preset === 'player') {
+      const [x, z] = squareToWorld(selected);
+      focus.current.set(x * 0.12, 0, (z - pose.target[2]) * 0.1);
+    } else focus.current.set(0, 0, 0);
+
+    const k = 1 - Math.exp(-dt * (preset === 'cinematic' ? 1.2 : 2.6));
+    baseTarget.current.lerp(tmpTarget.set(...pose.target), transition.current ? k : 0);
+    if (transition.current) {
+      camera.position.lerp(tmpPos.set(...pose.position), k);
+      if (preset !== 'cinematic' && camera.position.distanceTo(tmpPos) < 0.02) transition.current = false;
+    }
+    const want = tmpTarget.copy(baseTarget.current).add(focus.current);
+    c.target.lerp(want, 1 - Math.exp(-dt * 3));
+    if (Math.abs(camera.fov - pose.fov) > 0.01) {
+      camera.fov += (pose.fov - camera.fov) * k;
+      camera.updateProjectionMatrix();
+    }
+    c.update();
+  });
+
+  return (
+    <OrbitControls
+      ref={controls}
+      makeDefault
+      enablePan={false}
+      enableDamping
+      dampingFactor={0.08}
+      enabled={preset !== 'cinematic'}
+      minDistance={ORBIT_LIMITS.minDistance}
+      maxDistance={ORBIT_LIMITS.maxDistance}
+      minPolarAngle={ORBIT_LIMITS.minPolarAngle}
+      maxPolarAngle={ORBIT_LIMITS.maxPolarAngle}
+      rotateSpeed={0.5}
+      zoomSpeed={0.6}
+    />
+  );
+}

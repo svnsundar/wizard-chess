@@ -103,6 +103,7 @@ describe('gameStore: autosave', () => {
     expect(saved.game.fen).toBe(store.getState().fen);
     expect(saved.mode).toBe('local');
 
+    expect(store.getState().hasSaved()).toBe(false); // already on screen
     const restored = createGameStore({ storage });
     expect(restored.getState().hasSaved()).toBe(true);
     expect(restored.getState().continueSaved()).toBe(true);
