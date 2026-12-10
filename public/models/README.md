@@ -24,6 +24,8 @@ Optional extras for the same piece:
 - **Surface:** a mesh with UVs keeps its own material. A bare mesh with no UVs (a converted
   3D-print file, say) is given the side's limestone or basalt, like the stand-ins, with
   smooth normals rebuilt, so plain untextured models fit straight in.
+- **Size hint (optional):** set `fitScale` in the glTF scene's extras (for example
+  `{ "fitScale": 0.75 }`) to shrink or grow the fitted model, as the current pawns do.
 - **Glowing parts:** name a mesh or its material with `eye`, `glow`, `gem`, `visor`, `rune`
   or `ember` (any case) and it glows amber (white) or ember red (black), brightening when
   the piece is selected or attacking.

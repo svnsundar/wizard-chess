@@ -173,14 +173,15 @@ export const MAX_FOOTPRINT = 0.86;
 /**
  * Scale a loaded model to the stand-in's height, centre it on its square, base on y = 0.
  * A squat model (a kneeling figure, say) is scaled down further so it never spills over
- * its square: it then stands shorter than the stand-in.
+ * its square: it then stands shorter than the stand-in. `fitScale` shrinks or grows the
+ * fitted model further (a model sets it as `fitScale` in its glTF scene extras).
  */
-export function normalizeModel(root: THREE.Object3D, targetHeight: number, maxFootprint = MAX_FOOTPRINT): void {
+export function normalizeModel(root: THREE.Object3D, targetHeight: number, maxFootprint = MAX_FOOTPRINT, fitScale = 1): void {
   root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(root);
   const size = box.getSize(new THREE.Vector3());
   if (size.y <= 0) return;
-  const s = Math.min(targetHeight / size.y, maxFootprint / Math.max(size.x, size.z, 1e-9));
+  const s = Math.min(targetHeight / size.y, maxFootprint / Math.max(size.x, size.z, 1e-9)) * fitScale;
   root.scale.multiplyScalar(s);
   root.updateMatrixWorld(true);
   const b2 = new THREE.Box3().setFromObject(root);
@@ -190,8 +191,11 @@ export function normalizeModel(root: THREE.Object3D, targetHeight: number, maxFo
   root.position.y -= b2.min.y;
 }
 
-/** Texels per board unit on the stand-ins' stone; bare models use the same density. */
-const STONE_UV_SCALE = 4.5;
+/**
+ * Stone texture repeats per board unit on bare models: finer than the stand-ins' 4.5, so
+ * the grain stays smaller than the carved detail of a sculpted model.
+ */
+const STONE_UV_SCALE = 6.5;
 /** Edges sharper than this stay hard when a bare model's normals are rebuilt. */
 const CREASE_ANGLE = THREE.MathUtils.degToRad(50);
 
@@ -219,6 +223,12 @@ export function dressBareModel(root: THREE.Object3D, stone: THREE.Material): voi
   });
 }
 
+/** A model's own size hint: `fitScale` in its glTF scene extras, else 1. */
+export function fitScaleOf(gltf: GLTF): number {
+  const v = Number((gltf.scene.userData as { fitScale?: unknown }).fitScale);
+  return Number.isFinite(v) && v > 0 ? v : 1;
+}
+
 function glbTemplate(
   color: Color,
   type: PieceType,
@@ -230,7 +240,7 @@ function glbTemplate(
   const { glowColor, body } = sideMaterials(color);
   for (const gltf of [main, lod1, fractured]) {
     if (!gltf) continue;
-    normalizeModel(gltf.scene, height);
+    normalizeModel(gltf.scene, height, MAX_FOOTPRINT, fitScaleOf(main));
     dressBareModel(gltf.scene, body);
   }
   return {

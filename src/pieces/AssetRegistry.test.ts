@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { AssetRegistry, dressBareModel, modelFileName, normalizeModel } from './AssetRegistry';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { AssetRegistry, dressBareModel, fitScaleOf, modelFileName, normalizeModel } from './AssetRegistry';
 
 describe('AssetRegistry', () => {
   it('names model files as {white|black}_{type}[suffix].glb', () => {
@@ -61,5 +62,22 @@ describe('AssetRegistry', () => {
     const size = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3());
     expect(size.x).toBeCloseTo(0.8, 5);
     expect(size.y).toBeCloseTo(0.6, 5);
+  });
+
+  it("applies a model's fitScale after fitting it", () => {
+    const root = new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(0.5, 2, 0.5)));
+    normalizeModel(root, 1.5, 0.86, 0.75);
+    root.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(root);
+    expect(box.max.y - box.min.y).toBeCloseTo(1.125, 5);
+    expect(box.min.y).toBeCloseTo(0, 5);
+  });
+
+  it('reads fitScale from the glTF scene extras, ignoring junk', () => {
+    const gltf = (userData: Record<string, unknown>) => ({ scene: Object.assign(new THREE.Group(), { userData }) }) as unknown as GLTF;
+    expect(fitScaleOf(gltf({ fitScale: 0.75 }))).toBe(0.75);
+    expect(fitScaleOf(gltf({}))).toBe(1);
+    expect(fitScaleOf(gltf({ fitScale: -2 }))).toBe(1);
+    expect(fitScaleOf(gltf({ fitScale: 'big' }))).toBe(1);
   });
 });
