@@ -7,10 +7,14 @@ import {
   emptyParts,
   figure,
   halberd,
+  bandAround,
+  isFine,
   kiteShield,
   roundShield,
   scepter,
   spear,
+  stud,
+  studRing,
   sword,
   transformParts,
   type Parts,
@@ -23,6 +27,7 @@ import {
   extrude,
   lathe,
   merge,
+  ring,
   roundedBox,
   shell,
   sweep,
@@ -66,6 +71,12 @@ function plinth(d: Detail, r = 0.42): { stone: THREE.BufferGeometry[] } {
       40,
     ),
   ];
+  if (isFine(d)) {
+    // a bead course round the foot, a dentil row under the band and a rolled top edge
+    stone.push(...studRing(56, r + 0.002, 0.031, 0.0085, { flat: 0.8 }));
+    stone.push(...ring(64, r * 0.93 + 0.003, (x, z, a) => box(0.014, 0.012, 0.008, { rot: [0, a, 0], pos: [x, 0.08, z] })));
+    stone.push(torus(r * 0.955, 0.006, { k: 1 }, Math.PI * 2, { rot: [Math.PI / 2, 0, 0], pos: [0, 0.156, 0] }));
+  }
   return { stone };
 }
 
@@ -256,6 +267,27 @@ function rook(c: Color, d: Detail): PieceGeometry {
     glow.push(box(0.022, 0.1, 0.03, { pos: [x, y, z], rot: [0, ry, 0] }));
     stone.push(box(0.06, 0.016, 0.04, { pos: [x, y + 0.06, z], rot: [0, ry, 0] }));
   }
+  if (isFine(d)) {
+    // dressed quoin stones up the corners, a studded door with hinges and keystone, and a pennant
+    const yTop = top - 0.04;
+    let row = 0;
+    for (let y = y0 + 0.09; y < yTop; y += 0.062, row++) {
+      const c = 0.3 - ((y - y0) / (top - y0)) * 0.0435 + 0.004;
+      const long = row % 2 === 0;
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          stone.push(box(long ? 0.1 : 0.055, 0.05, 0.012, { pos: [sx * (c - (long ? 0.05 : 0.0275) + 0.006), y, sz * c] }));
+          stone.push(box(0.012, 0.05, long ? 0.055 : 0.1, { pos: [sx * c, y, sz * (c - (long ? 0.0275 : 0.05) + 0.006)] }));
+        }
+      }
+    }
+    for (let i = -2; i <= 2; i++) for (const y of [0.04, 0.12]) stone.push(stud([i * 0.03, y0 + 0.05 + y, -0.31], 0.0055, 0.6));
+    for (const y of [0.08, 0.16]) stone.push(stud([-0.08, y0 + 0.05 + y, -0.31], 0.011, 0.5));
+    stone.push(box(0.04, 0.035, 0.02, { pos: [0, y0 + 0.05 + 0.205, -0.295] }));
+    stone.push(cylinder(0.006, 0.006, 0.3, d, { pos: [0.22, top + 0.3, 0.22] }, 6));
+    stone.push(stud([0.22, top + 0.455, 0.22], 0.012, 1));
+    stone.push(extrude([[0, 0], [0.16, -0.025], [0.11, -0.045], [0.16, -0.07], [0, -0.09]], 0.008, d, { pos: [0.22, top + 0.44, 0.22], rot: [0, -0.6, 0] }, 0.002));
+  }
   if (black) {
     // riveted iron bands (rivets only at full detail)
     for (const y of [0.32, 0.6, 0.88]) {
@@ -346,6 +378,28 @@ function knight(c: Color, d: Detail): PieceGeometry {
   stone.push(ellipsoid([0.125, 0.028, 0.12], d, { pos: [0, 0.665, 0.0], rot: [pitch, 0, 0] }, 12, 6));
   stone.push(shell([[0.0, 0.0], [0.122, 0.0], [0.13, -0.06], [0.135, -0.12]], d, 0.008, -1.3, 2.6, 14, { pos: [0, 0.64, 0.02], rot: [pitch, 0, 0], scale: [1, 1, 1.4] }));
   stone.push(shell([[0.0, 0.0], [0.122, 0.0], [0.13, -0.06], [0.135, -0.12]], d, 0.008, Math.PI - 1.3, 2.6, 14, { pos: [0, 0.64, 0.02], rot: [pitch, 0, 0], scale: [1, 1, 1.4] }));
+  if (isFine(d)) {
+    // bridle: noseband, browband, cheek straps; reins to the saddle; mane locks; fetlock bands; breast strap
+    stone.push(bandAround([0, 0.9, -0.39], [0, 0.86, -0.46], 0.2, 0.038, 0.005));
+    stone.push(bandAround([0, 1.04, -0.215], [0, 0.97, -0.3], 0.25, 0.05, 0.005));
+    for (const sx of [1, -1]) {
+      stone.push(sweep([[sx * 0.038, 1.04, -0.24], [sx * 0.042, 0.96, -0.32], [sx * 0.034, 0.88, -0.41]], () => 0.005, { k: 1 }, 6, 4));
+      stone.push(stud([sx * 0.036, 0.88, -0.42], 0.01, 0.6, sx * Math.PI / 2));
+      stone.push(sweep([[sx * 0.036, 0.875, -0.42], [sx * 0.07, 0.78, -0.33], [sx * 0.085, 0.72, -0.17], [sx * 0.07, 0.72, -0.06]], () => 0.0045, { k: 1 }, 10, 4));
+    }
+    for (let i = 0; i < 8; i++) {
+      const t = i / 7;
+      const p: V3 = [0, 1.06 - t * 0.28, -0.2 + t * 0.105];
+      stone.push(sweep([p, [(i % 2 ? 1 : -1) * 0.022, p[1] - 0.04, p[2] + 0.02], [(i % 2 ? 1 : -1) * 0.04, p[1] - 0.075, p[2] + 0.01]], (u) => 0.013 * (1 - u * 0.8), { k: 1 }, 5, 5));
+    }
+    stone.push(bandAround([0, 0.6, -0.12], [0, 0.82, -0.2], 0.35, 0.098, 0.007));
+    stone.push(...studRing(7, 0.104, 0, 0.0065, { from: Math.PI - 1.0, to: Math.PI + 1.0, center: [0, 0.69, -0.15] }));
+    for (const sx of [1, -1]) {
+      stone.push(bandAround([sx * 0.08, 0.27, 0.3], [sx * 0.08, slabTop + 0.03, sx > 0 ? 0.2 : 0.14], 0.8, 0.03, 0.006));
+      const lift = sx > 0 ? 0.06 : 0;
+      stone.push(bandAround([sx * 0.08, 0.6 + lift, -0.33], [sx * 0.08, 0.5 + lift, -0.29], 0.75, 0.029, 0.006));
+    }
+  }
   if (black) {
     // chanfron spike and spiked barding along the neck
     stone.push(cone(0.018, 0.1, d, { pos: [0, 1.04, -0.3], rot: [-1.1, 0, 0] }, 5));

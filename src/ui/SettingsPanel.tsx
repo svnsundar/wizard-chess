@@ -82,7 +82,7 @@ export function SettingsPanel() {
         <label className="slider-row fps-row">
           <span>
             Piece detail
-            <small>For both piece sets. Full draws the finest versions up close: smoother, but several times the triangles.</small>
+            <small>For both piece sets. Full draws every piece at its finest: carved stone and extra ornament on the built-in set, the original sculpts for models. Several times the triangles.</small>
           </span>
           <span className="seg fps-seg detail-seg">
             {PIECE_DETAIL.map((d) => (
