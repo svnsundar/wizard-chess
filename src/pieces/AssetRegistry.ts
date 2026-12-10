@@ -10,6 +10,7 @@ import { applyBoxUV } from '../scene/textures/canvasMaps';
 import { chunksFromObject, fractureParts, partsFromObject, type Chunk } from './fracture';
 import { sideMaterials } from './materials';
 import { buildPiece, type PieceGeometry } from './sculpt/pieces';
+import { weather } from './sculpt/weather';
 
 /**
  * Where every piece's look comes from. For each side and type it serves either a real
@@ -31,8 +32,12 @@ export function modelFileName(color: Color, type: PieceType, suffix: '' | '_lod1
 
 /** Distance (world units) beyond which the lighter LOD1 is drawn. */
 export const LOD_DISTANCE = 17;
-/** With full piece detail, the full model is drawn nearer than this; the regular one beyond. */
-export const ULTRA_DISTANCE = 9;
+/**
+ * With full piece detail, the full model is drawn nearer than this; the regular one beyond.
+ * Far enough that every camera preset sees the whole board at full detail (the player
+ * view sits 10 to 16 units from the pieces): Full means full, not only when zoomed in.
+ */
+export const ULTRA_DISTANCE = 22;
 
 /**
  * How much of a real model to draw: `light` only ever draws the LOD1 (about 40% of the
@@ -100,6 +105,8 @@ export function standInGeometry(color: Color, type: PieceType, k: number): Piece
   let g = geometryCache.get(key);
   if (!g) {
     g = buildPiece(color, type, { k });
+    // the finest sculpt is carved: dents, chips and cracks in the stone itself
+    if (k >= STAND_IN_K.full) g = { ...g, body: weather(g.body, { seed: type.charCodeAt(0) + (color === 'w' ? 0 : 97), amplitude: 0.01, maxEdge: 0.03 }) };
     // fine-grained stone texture: one repeat every ~0.22 units
     g = { ...g, body: applyBoxUV(g.body, 4.5) };
     g.body.computeBoundingBox();
@@ -152,7 +159,6 @@ function proceduralTemplate(color: Color, type: PieceType, detail: () => ModelDe
         full: [
           [STAND_IN_K.full, 0],
           [STAND_IN_K.lod0, ULTRA_DISTANCE],
-          [STAND_IN_K.lod1, LOD_DISTANCE],
         ],
       }[detail()] as [number, number][];
       for (const [k, dist] of levels) {
@@ -310,8 +316,10 @@ function glbTemplate(
       if (level === 'full' && full) {
         lod.addLevel(prepare(full), 0);
         lod.addLevel(level0, ULTRA_DISTANCE);
-      } else lod.addLevel(level0, 0);
-      if (lod1 && level !== 'light') lod.addLevel(prepare(lod1.scene), LOD_DISTANCE);
+      } else {
+        lod.addLevel(level0, 0);
+        if (lod1 && level !== 'light') lod.addLevel(prepare(lod1.scene), LOD_DISTANCE);
+      }
 
       const mixer = main.animations.length ? new THREE.AnimationMixer(level0) : null;
       let current: THREE.AnimationAction | null = null;
