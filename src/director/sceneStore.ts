@@ -23,7 +23,21 @@ export interface Settings {
   showFps: boolean;
   /** Pass and play: the camera turns to face whoever's move it is. */
   followTurn: boolean;
+  /** Frame rate Auto quality aims for: lower trades smoothness for a better look. */
+  targetFps: TargetFps;
+  /** How detailed the piece models are, independent of the quality level. */
+  pieceDetail: PieceDetail;
+  /** The model files in public/models, or the game's own built-in statues. */
+  pieceSet: PieceSet;
 }
+
+export type PieceSet = 'models' | 'builtin';
+
+export type PieceDetail = 'light' | 'standard' | 'full';
+export const PIECE_DETAIL: readonly PieceDetail[] = ['light', 'standard', 'full'];
+
+export type TargetFps = 15 | 30 | 60;
+export const TARGET_FPS: readonly TargetFps[] = [15, 30, 60];
 
 /** Title screen (pieces dormant), waking up (the ripple), or the game itself. */
 export type Screen = 'title' | 'waking' | 'game';
@@ -88,15 +102,29 @@ export const DEFAULT_SETTINGS: Settings = {
   instantMoves: false,
   showFps: false,
   followTurn: true,
+  targetFps: 60,
+  pieceDetail: 'standard',
+  pieceSet: 'models',
 };
 
 const SETTINGS_KEY = 'wizard-chess:settings:v1';
+
+/** Clamp numbers into range and drop values the game doesn't offer. */
+function sanitize(settings: Settings): Settings {
+  settings.animSpeed = Math.min(2, Math.max(0.5, settings.animSpeed));
+  settings.musicVolume = Math.min(1, Math.max(0, settings.musicVolume));
+  settings.sfxVolume = Math.min(1, Math.max(0, settings.sfxVolume));
+  if (!TARGET_FPS.includes(settings.targetFps)) settings.targetFps = DEFAULT_SETTINGS.targetFps;
+  if (!PIECE_DETAIL.includes(settings.pieceDetail)) settings.pieceDetail = DEFAULT_SETTINGS.pieceDetail;
+  if (settings.pieceSet !== 'builtin') settings.pieceSet = 'models';
+  return settings;
+}
 
 export function createSceneStore(storage: KeyValueStorage | null = null) {
   let initial = DEFAULT_SETTINGS;
   try {
     const raw = storage?.getItem(SETTINGS_KEY);
-    if (raw) initial = { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) };
+    if (raw) initial = sanitize({ ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) });
   } catch {
     /* ignore */
   }
@@ -116,10 +144,7 @@ export function createSceneStore(storage: KeyValueStorage | null = null) {
     summaryDismissed: false,
     viewSide: 'w',
     updateSettings(patch) {
-      const settings = { ...get().settings, ...patch };
-      settings.animSpeed = Math.min(2, Math.max(0.5, settings.animSpeed));
-      settings.musicVolume = Math.min(1, Math.max(0, settings.musicVolume));
-      settings.sfxVolume = Math.min(1, Math.max(0, settings.sfxVolume));
+      const settings = sanitize({ ...get().settings, ...patch });
       set({ settings });
       try {
         storage?.setItem(SETTINGS_KEY, JSON.stringify(settings));

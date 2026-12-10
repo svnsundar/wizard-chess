@@ -3,6 +3,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { Color, PieceType } from '../engine/types';
 import { applyBoxUV } from '../scene/textures/canvasMaps';
@@ -24,12 +25,21 @@ export const CLIP_NAMES: ClipName[] = ['idle', 'walk', 'attack', 'hit', 'die'];
 export const TYPE_NAMES: Record<PieceType, string> = { p: 'pawn', r: 'rook', n: 'knight', b: 'bishop', q: 'queen', k: 'king' };
 export const COLOR_NAMES: Record<Color, string> = { w: 'white', b: 'black' };
 
-export function modelFileName(color: Color, type: PieceType, suffix: '' | '_lod1' | '_fractured' = ''): string {
+export function modelFileName(color: Color, type: PieceType, suffix: '' | '_lod1' | '_fractured' | '_ultra' = ''): string {
   return `${COLOR_NAMES[color]}_${TYPE_NAMES[type]}${suffix}.glb`;
 }
 
 /** Distance (world units) beyond which the lighter LOD1 is drawn. */
 export const LOD_DISTANCE = 17;
+/** With full piece detail, the full model is drawn nearer than this; the regular one beyond. */
+export const ULTRA_DISTANCE = 9;
+
+/**
+ * How much of a real model to draw: `light` only ever draws the LOD1 (about 40% of the
+ * triangles), `standard` the regular model with LOD1 far away, `full` adds the
+ * full-detail `_ultra` model up close.
+ */
+export type ModelDetail = 'light' | 'standard' | 'full';
 
 export interface PieceInstance {
   /** Add this to the scene. A THREE.LOD holding the detail levels. */
@@ -76,12 +86,20 @@ function once<T>(fn: () => T): () => T {
 
 // ------------------------------------------------------------------ procedural
 
+/** Sculpting detail (segment multiplier) for the stand-ins' levels: far, regular, full. */
+export const STAND_IN_K = { lod1: 0.45, lod0: 1, full: 2.5 } as const;
+
 const geometryCache = new Map<string, PieceGeometry>();
 export function proceduralGeometry(color: Color, type: PieceType, lod: 0 | 1): PieceGeometry {
-  const key = `${color}${type}${lod}`;
+  return standInGeometry(color, type, lod === 0 ? STAND_IN_K.lod0 : STAND_IN_K.lod1);
+}
+
+/** A stand-in's geometry at sculpting detail `k` (segment multiplier), cached. */
+export function standInGeometry(color: Color, type: PieceType, k: number): PieceGeometry {
+  const key = `${color}${type}${k}`;
   let g = geometryCache.get(key);
   if (!g) {
-    g = buildPiece(color, type, { k: lod === 0 ? 1 : 0.45 });
+    g = buildPiece(color, type, { k });
     // fine-grained stone texture: one repeat every ~0.22 units
     g = { ...g, body: applyBoxUV(g.body, 4.5) };
     g.body.computeBoundingBox();
@@ -99,7 +117,7 @@ function hitProxy(height: number): THREE.Mesh {
   return m;
 }
 
-function proceduralTemplate(color: Color, type: PieceType): PieceTemplate {
+function proceduralTemplate(color: Color, type: PieceType, detail: () => ModelDetail = () => 'standard'): PieceTemplate {
   const mats = sideMaterials(color);
   const lod0 = proceduralGeometry(color, type, 0);
   const height = lod0.body.boundingBox!.max.y;
@@ -124,11 +142,21 @@ function proceduralTemplate(color: Color, type: PieceType): PieceTemplate {
     instantiate() {
       const glow = mats.glow.clone();
       const lod = new THREE.LOD();
-      for (const [level, dist] of [
-        [0, 0],
-        [1, LOD_DISTANCE],
-      ] as const) {
-        const g = proceduralGeometry(color, type, level);
+      // light: the far sculpt only; standard: regular then far; full: a finer sculpt up close
+      const levels: [number, number][] = {
+        light: [[STAND_IN_K.lod1, 0]],
+        standard: [
+          [STAND_IN_K.lod0, 0],
+          [STAND_IN_K.lod1, LOD_DISTANCE],
+        ],
+        full: [
+          [STAND_IN_K.full, 0],
+          [STAND_IN_K.lod0, ULTRA_DISTANCE],
+          [STAND_IN_K.lod1, LOD_DISTANCE],
+        ],
+      }[detail()] as [number, number][];
+      for (const [k, dist] of levels) {
+        const g = standInGeometry(color, type, k);
         const group = new THREE.Group();
         const add = (geom: THREE.BufferGeometry | null, mat: THREE.Material, shadows = true) => {
           if (!geom) return;
@@ -166,13 +194,21 @@ function proceduralTemplate(color: Color, type: PieceType): PieceTemplate {
 
 const GLOW_NAME = /eye|glow|gem|visor|rune|ember/i;
 
-/** Scale a loaded model to the stand-in's height, centre it on its square, base on y = 0. */
-export function normalizeModel(root: THREE.Object3D, targetHeight: number): void {
+/** Widest a loaded model may stand, in squares: the stand-ins' plinths are 0.84. */
+export const MAX_FOOTPRINT = 0.86;
+
+/**
+ * Scale a loaded model to the stand-in's height, centre it on its square, base on y = 0.
+ * A squat model (a kneeling figure, say) is scaled down further so it never spills over
+ * its square: it then stands shorter than the stand-in. `fitScale` shrinks or grows the
+ * fitted model further (a model sets it as `fitScale` in its glTF scene extras).
+ */
+export function normalizeModel(root: THREE.Object3D, targetHeight: number, maxFootprint = MAX_FOOTPRINT, fitScale = 1): void {
   root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(root);
   const size = box.getSize(new THREE.Vector3());
   if (size.y <= 0) return;
-  const s = targetHeight / size.y;
+  const s = Math.min(targetHeight / size.y, maxFootprint / Math.max(size.x, size.z, 1e-9)) * fitScale;
   root.scale.multiplyScalar(s);
   root.updateMatrixWorld(true);
   const b2 = new THREE.Box3().setFromObject(root);
@@ -182,6 +218,44 @@ export function normalizeModel(root: THREE.Object3D, targetHeight: number): void
   root.position.y -= b2.min.y;
 }
 
+/**
+ * Stone texture repeats per board unit on bare models: finer than the stand-ins' 4.5, so
+ * the grain stays smaller than the carved detail of a sculpted model.
+ */
+const STONE_UV_SCALE = 6.5;
+/** Edges sharper than this stay hard when a bare model's normals are rebuilt. */
+const CREASE_ANGLE = THREE.MathUtils.degToRad(50);
+
+/**
+ * Give a bare model the side's own stone. A mesh with no UVs (a converted 3D-print file,
+ * say) cannot carry its own textured surface, so it gets `stone` (the side's limestone or
+ * basalt body material, as on the stand-ins), box-projected at the same texel density,
+ * with normals rebuilt so it shades smoothly but keeps its carved edges. Meshes with UVs keep their own materials,
+ * and glow parts are left for the glow pass. Call after `normalizeModel`.
+ */
+export function dressBareModel(root: THREE.Object3D, stone: THREE.Material): void {
+  root.updateMatrixWorld(true);
+  const pos = new THREE.Vector3();
+  const rot = new THREE.Quaternion();
+  const scale = new THREE.Vector3();
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry || mesh.geometry.getAttribute('uv')) return;
+    const matName = Array.isArray(mesh.material) ? '' : (mesh.material?.name ?? '');
+    if (GLOW_NAME.test(mesh.name) || GLOW_NAME.test(matName)) return;
+    mesh.matrixWorld.decompose(pos, rot, scale);
+    const unit = (scale.x + scale.y + scale.z) / 3;
+    mesh.geometry = applyBoxUV(toCreasedNormals(mesh.geometry, CREASE_ANGLE), STONE_UV_SCALE * unit);
+    mesh.material = stone;
+  });
+}
+
+/** A model's own size hint: `fitScale` in its glTF scene extras, else 1. */
+export function fitScaleOf(gltf: GLTF): number {
+  const v = Number((gltf.scene.userData as { fitScale?: unknown }).fitScale);
+  return Number.isFinite(v) && v > 0 ? v : 1;
+}
+
 function glbTemplate(
   color: Color,
   type: PieceType,
@@ -189,9 +263,15 @@ function glbTemplate(
   lod1: GLTF | null,
   fractured: GLTF | null,
   height: number,
+  /** The detail level now, and the full-detail scene once it has loaded. */
+  detail: () => { level: ModelDetail; full: THREE.Object3D | null } = () => ({ level: 'standard', full: null }),
 ): PieceTemplate {
-  const glowColor = sideMaterials(color).glowColor;
-  for (const gltf of [main, lod1, fractured]) if (gltf) normalizeModel(gltf.scene, height);
+  const { glowColor, body } = sideMaterials(color);
+  for (const gltf of [main, lod1, fractured]) {
+    if (!gltf) continue;
+    normalizeModel(gltf.scene, height, MAX_FOOTPRINT, fitScaleOf(main));
+    dressBareModel(gltf.scene, body);
+  }
   return {
     color,
     type,
@@ -225,9 +305,13 @@ function glbTemplate(
         return copy;
       };
       const lod = new THREE.LOD();
-      const level0 = prepare(main.scene);
-      lod.addLevel(level0, 0);
-      if (lod1) lod.addLevel(prepare(lod1.scene), LOD_DISTANCE);
+      const { level, full } = detail();
+      const level0 = prepare(level === 'light' && lod1 ? lod1.scene : main.scene);
+      if (level === 'full' && full) {
+        lod.addLevel(prepare(full), 0);
+        lod.addLevel(level0, ULTRA_DISTANCE);
+      } else lod.addLevel(level0, 0);
+      if (lod1 && level !== 'light') lod.addLevel(prepare(lod1.scene), LOD_DISTANCE);
 
       const mixer = main.animations.length ? new THREE.AnimationMixer(level0) : null;
       let current: THREE.AnimationAction | null = null;
@@ -279,16 +363,52 @@ export class AssetRegistry {
     return this._version;
   }
 
-  /** The current template for a piece: the real model once loaded, else the stand-in. */
+  /**
+   * The current template for a piece: the real model once loaded (and while model files
+   * are switched on), else the built-in stand-in.
+   */
   get(color: Color, type: PieceType): PieceTemplate {
     const key = color + type;
-    let t = this.templates.get(key);
+    return (this.useModels ? this.templates.get(key) : undefined) ?? this.standIn(color, type);
+  }
+
+  /** The built-in procedural statue, whatever model files exist. */
+  standIn(color: Color, type: PieceType): PieceTemplate {
+    const key = color + type;
+    let t = this.standIns.get(key);
     if (!t) {
-      t = proceduralTemplate(color, type);
-      this.templates.set(key, t);
+      t = proceduralTemplate(color, type, () => this.detailLevel);
+      this.standIns.set(key, t);
     }
     return t;
   }
+
+  /** True when there are model files to switch between. */
+  get hasModels(): boolean {
+    return this.available().length > 0;
+  }
+
+  get modelsOn(): boolean {
+    return this.useModels;
+  }
+
+  /**
+   * Draw the model files (true) or the built-in statues (false). Models are downloaded
+   * the first time they are switched on.
+   */
+  async setModels(on: boolean, renderer: THREE.WebGLRenderer): Promise<void> {
+    if (on === this.useModels && (!on || this.modelsLoad)) return;
+    this.useModels = on;
+    if (on) {
+      this.modelsLoad ??= this.loadModels(renderer);
+      await this.modelsLoad;
+    }
+    this.changed();
+  }
+
+  private useModels = true;
+  private modelsLoad: Promise<void> | null = null;
+  private standIns = new Map<string, PieceTemplate>();
 
   subscribe(fn: () => void): () => void {
     this.listeners.add(fn);
@@ -296,7 +416,7 @@ export class AssetRegistry {
   }
 
   /** Which pieces have a real model available (from the manifest). */
-  available(): { color: Color; type: PieceType; lod1: boolean; fractured: boolean }[] {
+  available(): { color: Color; type: PieceType; lod1: boolean; fractured: boolean; ultra: boolean }[] {
     const out = [];
     for (const color of ['w', 'b'] as Color[]) {
       for (const type of Object.keys(TYPE_NAMES) as PieceType[]) {
@@ -306,6 +426,7 @@ export class AssetRegistry {
           type,
           lod1: this.manifest.includes(modelFileName(color, type, '_lod1')),
           fractured: this.manifest.includes(modelFileName(color, type, '_fractured')),
+          ultra: this.manifest.includes(modelFileName(color, type, '_ultra')),
         });
       }
     }
@@ -319,30 +440,88 @@ export class AssetRegistry {
   async loadModels(renderer: THREE.WebGLRenderer, baseUrl = `${import.meta.env.BASE_URL}models/`): Promise<void> {
     const todo = this.available();
     if (todo.length === 0) return;
-    const loader = new GLTFLoader();
-    const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}decoders/draco/`);
-    const ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}decoders/basis/`).detectSupport(renderer);
-    loader.setDRACOLoader(draco).setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
-    const load = (file: string) => loader.loadAsync(baseUrl + file);
+    const { load, dispose } = modelLoader(renderer, baseUrl);
 
     await Promise.all(
       todo.map(async ({ color, type, lod1, fractured }) => {
         try {
-          const height = this.get(color, type).height;
+          const height = this.standIn(color, type).height;
           const [main, l1, fr] = await Promise.all([
             load(modelFileName(color, type)),
             lod1 ? load(modelFileName(color, type, '_lod1')) : Promise.resolve(null),
             fractured ? load(modelFileName(color, type, '_fractured')) : Promise.resolve(null),
           ]);
-          this.templates.set(color + type, glbTemplate(color, type, main, l1, fr, height));
+          const key = color + type;
+          const detail = () => ({ level: this.detailLevel, full: this.ultraScenes.get(key) ?? null });
+          this.templates.set(key, glbTemplate(color, type, main, l1, fr, height, detail));
         } catch (e) {
           console.warn(`[assets] could not load ${modelFileName(color, type)}; keeping the stand-in`, e);
         }
       }),
     );
-    draco.dispose();
-    ktx2.dispose();
+    dispose();
+    this.changed();
+  }
+
+  /**
+   * Switch how much of each real model is drawn (see `ModelDetail`). The full-detail
+   * `_ultra` models are only downloaded the first time `full` is chosen; pieces without
+   * one keep their regular model.
+   */
+  async setDetail(level: ModelDetail, renderer: THREE.WebGLRenderer, baseUrl = `${import.meta.env.BASE_URL}models/`): Promise<void> {
+    if (level === this.detailLevel) return;
+    this.detailLevel = level;
+    if (level === 'full') {
+      this.ultraLoad ??= this.loadUltra(renderer, baseUrl);
+      await this.ultraLoad;
+      if (this.detailLevel !== 'full') return; // changed again while downloading
+    }
+    this.changed();
+  }
+
+  get detail(): ModelDetail {
+    return this.detailLevel;
+  }
+
+  private detailLevel: ModelDetail = 'standard';
+  private ultraLoad: Promise<void> | null = null;
+  private ultraScenes = new Map<string, THREE.Object3D>();
+
+  private async loadUltra(renderer: THREE.WebGLRenderer, baseUrl: string): Promise<void> {
+    const todo = this.available().filter((a) => a.ultra);
+    if (todo.length === 0) return;
+    const { load, dispose } = modelLoader(renderer, baseUrl);
+    await Promise.all(
+      todo.map(async ({ color, type }) => {
+        try {
+          const gltf = await load(modelFileName(color, type, '_ultra'));
+          normalizeModel(gltf.scene, this.standIn(color, type).height, MAX_FOOTPRINT, fitScaleOf(gltf));
+          dressBareModel(gltf.scene, sideMaterials(color).body);
+          this.ultraScenes.set(color + type, gltf.scene);
+        } catch (e) {
+          console.warn(`[assets] could not load ${modelFileName(color, type, '_ultra')}; using the regular model`, e);
+        }
+      }),
+    );
+    dispose();
+  }
+
+  private changed(): void {
     this._version++;
     for (const fn of this.listeners) fn();
   }
+}
+
+function modelLoader(renderer: THREE.WebGLRenderer, baseUrl: string) {
+  const loader = new GLTFLoader();
+  const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}decoders/draco/`);
+  const ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}decoders/basis/`).detectSupport(renderer);
+  loader.setDRACOLoader(draco).setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
+  return {
+    load: (file: string) => loader.loadAsync(baseUrl + file),
+    dispose() {
+      draco.dispose();
+      ktx2.dispose();
+    },
+  };
 }

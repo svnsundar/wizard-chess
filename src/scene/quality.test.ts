@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { QUALITY, QUALITY_ORDER, guessQuality, stepQuality } from './quality';
+import { QUALITY, QUALITY_ORDER, fpsBounds, guessQuality, stepQuality } from './quality';
 
 describe('quality presets', () => {
   it('cost rises monotonically from low to ultra', () => {
@@ -21,5 +21,13 @@ describe('quality presets', () => {
     expect(guessQuality('Google SwiftShader')).toBe('low');
     expect(guessQuality('ANGLE (NVIDIA, NVIDIA GeForce RTX 3060)')).toBe('high');
     expect(guessQuality(null)).toBe('high');
+  });
+});
+
+describe('frame rate target', () => {
+  it('keeps the original 38–75 band at 60 fps and scales down for 30 and 15', () => {
+    expect(fpsBounds(60)).toEqual([37.8, 75]);
+    expect(fpsBounds(30)).toEqual([18.9, 37.5]);
+    expect(fpsBounds(15)).toEqual([9.5, 18.8]);
   });
 });

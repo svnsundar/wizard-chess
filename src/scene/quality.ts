@@ -69,6 +69,15 @@ export const QUALITY: Record<Quality, QualityProfile> = {
 
 export const QUALITY_ORDER: Quality[] = ['low', 'medium', 'high', 'ultra'];
 
+/**
+ * Frame-rate band for Auto quality at a target: below the low edge it steps down, above
+ * the high edge it steps up. 60 gives the original 38–75 band; 30 or 15 let it climb to
+ * richer levels on slower machines.
+ */
+export function fpsBounds(target: number): [number, number] {
+  return [Math.round(target * 0.63 * 10) / 10, Math.round(target * 1.25 * 10) / 10];
+}
+
 export function stepQuality(q: Quality, dir: -1 | 1): Quality {
   const i = QUALITY_ORDER.indexOf(q) + dir;
   return QUALITY_ORDER[Math.max(0, Math.min(QUALITY_ORDER.length - 1, i))]!;

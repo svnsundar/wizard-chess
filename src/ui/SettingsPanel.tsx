@@ -1,5 +1,6 @@
-import type { Quality } from '../director/sceneStore';
+import { PIECE_DETAIL, TARGET_FPS, type Quality } from '../director/sceneStore';
 import { gameStore, netStore, sceneStore, useScene } from '../runtime';
+import { assets } from '../pieces/assets';
 import { speechSupported } from './VoiceControl';
 import { showTitle } from './flow';
 
@@ -63,6 +64,47 @@ export function SettingsPanel() {
             );
           })}
         </div>
+        {assets.hasModels && (
+          <label className="slider-row fps-row">
+            <span>
+              Piece set
+              <small>The model files in public/models, or the game's own statues.</small>
+            </span>
+            <span className="seg fps-seg">
+              {(['models', 'builtin'] as const).map((p) => (
+                <button key={p} className={s.pieceSet === p ? 'on' : ''} data-piece-set={p} onClick={() => update({ pieceSet: p })}>
+                  {p === 'models' ? 'Models' : 'Built-in'}
+                </button>
+              ))}
+            </span>
+          </label>
+        )}
+        <label className="slider-row fps-row">
+          <span>
+            Piece detail
+            <small>For both piece sets. Full draws the finest versions up close: smoother, but several times the triangles.</small>
+          </span>
+          <span className="seg fps-seg detail-seg">
+            {PIECE_DETAIL.map((d) => (
+              <button key={d} className={s.pieceDetail === d ? 'on' : ''} data-detail={d} onClick={() => update({ pieceDetail: d })}>
+                {d[0]!.toUpperCase() + d.slice(1)}
+              </button>
+            ))}
+          </span>
+        </label>
+        <label className="slider-row fps-row">
+          <span>
+            Frame rate target
+            <small>Auto quality keeps the best look that holds this. Lower favours looks over smoothness.</small>
+          </span>
+          <span className="seg fps-seg">
+            {TARGET_FPS.map((f) => (
+              <button key={f} className={s.targetFps === f ? 'on' : ''} data-fps={f} onClick={() => update({ targetFps: f })}>
+                {f}
+              </button>
+            ))}
+          </span>
+        </label>
         <Toggle checked={s.showFps} onChange={(v) => update({ showFps: v })} label="Show frame rate" hint="A small readout in the corner, for tuning the quality level" testId="show-fps" />
         <Toggle checked={s.cinematicCaptures} onChange={(v) => update({ cinematicCaptures: v })} label="Cinematic captures" hint="Cut to a low, close angle when a piece is taken" testId="cinematic" />
 

@@ -7,6 +7,7 @@ import { Dust } from '../fx/Dust';
 import { Impacts } from '../fx/Impacts';
 import { Pieces } from '../pieces/Pieces';
 import { assets } from '../pieces/assets';
+import type { PieceDetail, PieceSet } from '../director/sceneStore';
 import { director, sceneStore, useScene } from '../runtime';
 import { Board } from './Board';
 import { CameraRig } from './CameraRig';
@@ -19,7 +20,7 @@ import { PointerInput } from './PointerInput';
 import { PerfStats } from './PerfStats';
 import { PostFX } from './PostFX';
 import { presetPose } from './cameraPresets';
-import { QUALITY, guessQuality, stepQuality } from './quality';
+import { QUALITY, fpsBounds, guessQuality, stepQuality } from './quality';
 
 /** Tone mapping lives in the post chain when it is on, in the renderer otherwise. */
 function RendererSettings({ post }: { post: boolean }) {
@@ -28,6 +29,21 @@ function RendererSettings({ post }: { post: boolean }) {
     gl.toneMapping = post ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
     gl.toneMappingExposure = 1.2;
   }, [gl, post]);
+  return null;
+}
+
+/**
+ * Which pieces to draw: the model files (downloaded the first time they are on) or the
+ * built-in statues, and how much of each model (full ones downloaded the first time).
+ */
+function ModelDetail({ set, level }: { set: PieceSet; level: PieceDetail }) {
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    void assets.setModels(set === 'models', gl);
+  }, [gl, set]);
+  useEffect(() => {
+    void assets.setDetail(level, gl);
+  }, [gl, level]);
   return null;
 }
 
@@ -48,6 +64,9 @@ export function GameScene() {
   const start = presetPose('player', 'w');
   const qualityId = useScene((s) => s.settings.quality);
   const quality = QUALITY[qualityId];
+  const targetFps = useScene((s) => s.settings.targetFps);
+  const pieceDetail = useScene((s) => s.settings.pieceDetail);
+  const pieceSet = useScene((s) => s.settings.pieceSet);
   // Resolution scales within the quality level's range as the frame rate allows, before
   // Auto quality steps a whole level up or down.
   const [dprFactor, setDprFactor] = useState(1);
@@ -67,16 +86,17 @@ export function GameScene() {
       }}
       onCreated={({ gl }) => {
         gl.domElement.setAttribute('data-testid', 'game-canvas');
-        void assets.loadModels(gl);
         const s = sceneStore.getState().settings;
         if (s.qualityAuto) sceneStore.getState().updateSettings({ quality: guessQuality(rendererName(gl)), qualityAuto: true });
       }}
     >
       <RendererSettings post={quality.post.enabled} />
+      <ModelDetail set={pieceSet} level={pieceDetail} />
       <PerformanceMonitor
+        key={targetFps} // a new target starts the measuring afresh
         ms={500}
         iterations={8}
-        bounds={() => [38, 75]}
+        bounds={() => fpsBounds(targetFps)}
         flipflops={3}
         onChange={({ factor }) => setDprFactor(factor)}
         onDecline={() => autoQuality(-1)}
