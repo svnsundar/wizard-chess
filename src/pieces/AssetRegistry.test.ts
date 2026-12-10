@@ -8,19 +8,20 @@ describe('AssetRegistry', () => {
     expect(modelFileName('w', 'p')).toBe('white_pawn.glb');
     expect(modelFileName('b', 'n', '_lod1')).toBe('black_knight_lod1.glb');
     expect(modelFileName('b', 'k', '_fractured')).toBe('black_king_fractured.glb');
+    expect(modelFileName('w', 'q', '_ultra')).toBe('white_queen_ultra.glb');
   });
 
   it('only reports real models that exist in the manifest, with their extras', () => {
-    const reg = new AssetRegistry(['white_pawn.glb', 'white_pawn_lod1.glb', 'black_queen.glb', 'black_queen_fractured.glb', 'readme.glb']);
+    const reg = new AssetRegistry(['white_pawn.glb', 'white_pawn_lod1.glb', 'white_pawn_ultra.glb', 'black_queen.glb', 'black_queen_fractured.glb', 'readme.glb']);
     expect(reg.available()).toEqual([
-      { color: 'w', type: 'p', lod1: true, fractured: false },
-      { color: 'b', type: 'q', lod1: false, fractured: true },
+      { color: 'w', type: 'p', lod1: true, fractured: false, ultra: true },
+      { color: 'b', type: 'q', lod1: false, fractured: true, ultra: false },
     ]);
     expect(new AssetRegistry([]).available()).toEqual([]);
   });
 
-  it('a stray _lod1 without its main model is ignored', () => {
-    expect(new AssetRegistry(['white_rook_lod1.glb']).available()).toEqual([]);
+  it('a stray _lod1 or _ultra without its main model is ignored', () => {
+    expect(new AssetRegistry(['white_rook_lod1.glb', 'white_rook_ultra.glb']).available()).toEqual([]);
   });
 
   it('normalizes any model to the target height, centred on its square, standing on y = 0', () => {

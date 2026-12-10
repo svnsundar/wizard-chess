@@ -25,12 +25,14 @@ export const CLIP_NAMES: ClipName[] = ['idle', 'walk', 'attack', 'hit', 'die'];
 export const TYPE_NAMES: Record<PieceType, string> = { p: 'pawn', r: 'rook', n: 'knight', b: 'bishop', q: 'queen', k: 'king' };
 export const COLOR_NAMES: Record<Color, string> = { w: 'white', b: 'black' };
 
-export function modelFileName(color: Color, type: PieceType, suffix: '' | '_lod1' | '_fractured' = ''): string {
+export function modelFileName(color: Color, type: PieceType, suffix: '' | '_lod1' | '_fractured' | '_ultra' = ''): string {
   return `${COLOR_NAMES[color]}_${TYPE_NAMES[type]}${suffix}.glb`;
 }
 
 /** Distance (world units) beyond which the lighter LOD1 is drawn. */
 export const LOD_DISTANCE = 17;
+/** On Ultra, the full-detail model is drawn nearer than this; the regular one beyond. */
+export const ULTRA_DISTANCE = 9;
 
 export interface PieceInstance {
   /** Add this to the scene. A THREE.LOD holding the detail levels. */
@@ -236,6 +238,8 @@ function glbTemplate(
   lod1: GLTF | null,
   fractured: GLTF | null,
   height: number,
+  /** The full-detail scene when Ultra detail is on and it has loaded, else null. */
+  ultra: () => THREE.Object3D | null = () => null,
 ): PieceTemplate {
   const { glowColor, body } = sideMaterials(color);
   for (const gltf of [main, lod1, fractured]) {
@@ -276,8 +280,12 @@ function glbTemplate(
         return copy;
       };
       const lod = new THREE.LOD();
+      const near = ultra();
       const level0 = prepare(main.scene);
-      lod.addLevel(level0, 0);
+      if (near) {
+        lod.addLevel(prepare(near), 0);
+        lod.addLevel(level0, ULTRA_DISTANCE);
+      } else lod.addLevel(level0, 0);
       if (lod1) lod.addLevel(prepare(lod1.scene), LOD_DISTANCE);
 
       const mixer = main.animations.length ? new THREE.AnimationMixer(level0) : null;
@@ -347,7 +355,7 @@ export class AssetRegistry {
   }
 
   /** Which pieces have a real model available (from the manifest). */
-  available(): { color: Color; type: PieceType; lod1: boolean; fractured: boolean }[] {
+  available(): { color: Color; type: PieceType; lod1: boolean; fractured: boolean; ultra: boolean }[] {
     const out = [];
     for (const color of ['w', 'b'] as Color[]) {
       for (const type of Object.keys(TYPE_NAMES) as PieceType[]) {
@@ -357,6 +365,7 @@ export class AssetRegistry {
           type,
           lod1: this.manifest.includes(modelFileName(color, type, '_lod1')),
           fractured: this.manifest.includes(modelFileName(color, type, '_fractured')),
+          ultra: this.manifest.includes(modelFileName(color, type, '_ultra')),
         });
       }
     }
@@ -370,11 +379,7 @@ export class AssetRegistry {
   async loadModels(renderer: THREE.WebGLRenderer, baseUrl = `${import.meta.env.BASE_URL}models/`): Promise<void> {
     const todo = this.available();
     if (todo.length === 0) return;
-    const loader = new GLTFLoader();
-    const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}decoders/draco/`);
-    const ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}decoders/basis/`).detectSupport(renderer);
-    loader.setDRACOLoader(draco).setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
-    const load = (file: string) => loader.loadAsync(baseUrl + file);
+    const { load, dispose } = modelLoader(renderer, baseUrl);
 
     await Promise.all(
       todo.map(async ({ color, type, lod1, fractured }) => {
@@ -385,15 +390,76 @@ export class AssetRegistry {
             lod1 ? load(modelFileName(color, type, '_lod1')) : Promise.resolve(null),
             fractured ? load(modelFileName(color, type, '_fractured')) : Promise.resolve(null),
           ]);
-          this.templates.set(color + type, glbTemplate(color, type, main, l1, fr, height));
+          const key = color + type;
+          const ultra = () => (this.ultraOn ? (this.ultraScenes.get(key) ?? null) : null);
+          this.templates.set(key, glbTemplate(color, type, main, l1, fr, height, ultra));
         } catch (e) {
           console.warn(`[assets] could not load ${modelFileName(color, type)}; keeping the stand-in`, e);
         }
       }),
     );
-    draco.dispose();
-    ktx2.dispose();
+    dispose();
+    this.changed();
+  }
+
+  /**
+   * Ultra detail: draw the full-detail `_ultra` models up close. They are only downloaded
+   * the first time this is turned on; pieces without one keep their regular model.
+   */
+  async setUltra(on: boolean, renderer: THREE.WebGLRenderer, baseUrl = `${import.meta.env.BASE_URL}models/`): Promise<void> {
+    if (on === this.ultraOn) return;
+    this.ultraOn = on;
+    if (on) {
+      this.ultraLoad ??= this.loadUltra(renderer, baseUrl);
+      await this.ultraLoad;
+      if (!this.ultraOn) return; // turned off again while downloading
+    }
+    this.changed();
+  }
+
+  get ultra(): boolean {
+    return this.ultraOn;
+  }
+
+  private ultraOn = false;
+  private ultraLoad: Promise<void> | null = null;
+  private ultraScenes = new Map<string, THREE.Object3D>();
+
+  private async loadUltra(renderer: THREE.WebGLRenderer, baseUrl: string): Promise<void> {
+    const todo = this.available().filter((a) => a.ultra);
+    if (todo.length === 0) return;
+    const { load, dispose } = modelLoader(renderer, baseUrl);
+    await Promise.all(
+      todo.map(async ({ color, type }) => {
+        try {
+          const gltf = await load(modelFileName(color, type, '_ultra'));
+          normalizeModel(gltf.scene, this.get(color, type).height, MAX_FOOTPRINT, fitScaleOf(gltf));
+          dressBareModel(gltf.scene, sideMaterials(color).body);
+          this.ultraScenes.set(color + type, gltf.scene);
+        } catch (e) {
+          console.warn(`[assets] could not load ${modelFileName(color, type, '_ultra')}; using the regular model`, e);
+        }
+      }),
+    );
+    dispose();
+  }
+
+  private changed(): void {
     this._version++;
     for (const fn of this.listeners) fn();
   }
+}
+
+function modelLoader(renderer: THREE.WebGLRenderer, baseUrl: string) {
+  const loader = new GLTFLoader();
+  const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}decoders/draco/`);
+  const ktx2 = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}decoders/basis/`).detectSupport(renderer);
+  loader.setDRACOLoader(draco).setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
+  return {
+    load: (file: string) => loader.loadAsync(baseUrl + file),
+    dispose() {
+      draco.dispose();
+      ktx2.dispose();
+    },
+  };
 }

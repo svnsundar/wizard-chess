@@ -31,6 +31,15 @@ function RendererSettings({ post }: { post: boolean }) {
   return null;
 }
 
+/** On Ultra, swap in the full-detail piece models (downloaded the first time). */
+function ModelDetail({ ultra }: { ultra: boolean }) {
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    void assets.setUltra(ultra, gl);
+  }, [gl, ultra]);
+  return null;
+}
+
 function rendererName(gl: THREE.WebGLRenderer): string | null {
   const ctx = gl.getContext();
   const ext = ctx.getExtension('WEBGL_debug_renderer_info');
@@ -73,6 +82,7 @@ export function GameScene() {
       }}
     >
       <RendererSettings post={quality.post.enabled} />
+      <ModelDetail ultra={qualityId === 'ultra'} />
       <PerformanceMonitor
         ms={500}
         iterations={8}
