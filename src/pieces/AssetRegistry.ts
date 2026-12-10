@@ -3,6 +3,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { Color, PieceType } from '../engine/types';
 import { applyBoxUV } from '../scene/textures/canvasMaps';
@@ -166,13 +167,20 @@ function proceduralTemplate(color: Color, type: PieceType): PieceTemplate {
 
 const GLOW_NAME = /eye|glow|gem|visor|rune|ember/i;
 
-/** Scale a loaded model to the stand-in's height, centre it on its square, base on y = 0. */
-export function normalizeModel(root: THREE.Object3D, targetHeight: number): void {
+/** Widest a loaded model may stand, in squares: the stand-ins' plinths are 0.84. */
+export const MAX_FOOTPRINT = 0.86;
+
+/**
+ * Scale a loaded model to the stand-in's height, centre it on its square, base on y = 0.
+ * A squat model (a kneeling figure, say) is scaled down further so it never spills over
+ * its square: it then stands shorter than the stand-in.
+ */
+export function normalizeModel(root: THREE.Object3D, targetHeight: number, maxFootprint = MAX_FOOTPRINT): void {
   root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(root);
   const size = box.getSize(new THREE.Vector3());
   if (size.y <= 0) return;
-  const s = targetHeight / size.y;
+  const s = Math.min(targetHeight / size.y, maxFootprint / Math.max(size.x, size.z, 1e-9));
   root.scale.multiplyScalar(s);
   root.updateMatrixWorld(true);
   const b2 = new THREE.Box3().setFromObject(root);
@@ -180,6 +188,35 @@ export function normalizeModel(root: THREE.Object3D, targetHeight: number): void
   root.position.x -= c.x;
   root.position.z -= c.z;
   root.position.y -= b2.min.y;
+}
+
+/** Texels per board unit on the stand-ins' stone; bare models use the same density. */
+const STONE_UV_SCALE = 4.5;
+/** Edges sharper than this stay hard when a bare model's normals are rebuilt. */
+const CREASE_ANGLE = THREE.MathUtils.degToRad(50);
+
+/**
+ * Give a bare model the side's own stone. A mesh with no UVs (a converted 3D-print file,
+ * say) cannot carry its own textured surface, so it gets `stone` (the side's limestone or
+ * basalt body material, as on the stand-ins), box-projected at the same texel density,
+ * with normals rebuilt so it shades smoothly but keeps its carved edges. Meshes with UVs keep their own materials,
+ * and glow parts are left for the glow pass. Call after `normalizeModel`.
+ */
+export function dressBareModel(root: THREE.Object3D, stone: THREE.Material): void {
+  root.updateMatrixWorld(true);
+  const pos = new THREE.Vector3();
+  const rot = new THREE.Quaternion();
+  const scale = new THREE.Vector3();
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry || mesh.geometry.getAttribute('uv')) return;
+    const matName = Array.isArray(mesh.material) ? '' : (mesh.material?.name ?? '');
+    if (GLOW_NAME.test(mesh.name) || GLOW_NAME.test(matName)) return;
+    mesh.matrixWorld.decompose(pos, rot, scale);
+    const unit = (scale.x + scale.y + scale.z) / 3;
+    mesh.geometry = applyBoxUV(toCreasedNormals(mesh.geometry, CREASE_ANGLE), STONE_UV_SCALE * unit);
+    mesh.material = stone;
+  });
 }
 
 function glbTemplate(
@@ -190,8 +227,12 @@ function glbTemplate(
   fractured: GLTF | null,
   height: number,
 ): PieceTemplate {
-  const glowColor = sideMaterials(color).glowColor;
-  for (const gltf of [main, lod1, fractured]) if (gltf) normalizeModel(gltf.scene, height);
+  const { glowColor, body } = sideMaterials(color);
+  for (const gltf of [main, lod1, fractured]) {
+    if (!gltf) continue;
+    normalizeModel(gltf.scene, height);
+    dressBareModel(gltf.scene, body);
+  }
   return {
     color,
     type,

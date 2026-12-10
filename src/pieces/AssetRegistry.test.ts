@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { AssetRegistry, modelFileName, normalizeModel } from './AssetRegistry';
+import { AssetRegistry, dressBareModel, modelFileName, normalizeModel } from './AssetRegistry';
 
 describe('AssetRegistry', () => {
   it('names model files as {white|black}_{type}[suffix].glb', () => {
@@ -34,5 +34,32 @@ describe('AssetRegistry', () => {
     expect(box.min.y).toBeCloseTo(0, 5);
     expect((box.min.x + box.max.x) / 2).toBeCloseTo(0, 5);
     expect((box.min.z + box.max.z) / 2).toBeCloseTo(0, 5);
+  });
+
+  it("dresses a bare model in the side's stone and leaves textured or glowing parts alone", () => {
+    const bare = new THREE.BoxGeometry(1, 3, 1);
+    bare.deleteAttribute('uv');
+    bare.deleteAttribute('normal');
+    const plain = new THREE.Mesh(bare);
+    const ownMat = new THREE.MeshStandardMaterial({ name: 'painted' });
+    const textured = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), ownMat);
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1).deleteAttribute('uv'), new THREE.MeshBasicMaterial({ name: 'Eye' }));
+    const root = new THREE.Group().add(plain, textured, eye);
+    const stone = new THREE.MeshStandardMaterial({ name: 'basalt' });
+    dressBareModel(root, stone);
+    expect(plain.material).toBe(stone);
+    expect(plain.geometry.getAttribute('uv')).toBeDefined();
+    expect(plain.geometry.getAttribute('normal')).toBeDefined();
+    expect(textured.material).toBe(ownMat);
+    expect(eye.geometry.getAttribute('uv')).toBeUndefined();
+  });
+
+  it('scales a squat model down so it stays within its square', () => {
+    const root = new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(4, 3, 2)));
+    normalizeModel(root, 1.5, 0.8);
+    root.updateMatrixWorld(true);
+    const size = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3());
+    expect(size.x).toBeCloseTo(0.8, 5);
+    expect(size.y).toBeCloseTo(0.6, 5);
   });
 });
