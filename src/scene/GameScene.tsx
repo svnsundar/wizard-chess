@@ -7,7 +7,7 @@ import { Dust } from '../fx/Dust';
 import { Impacts } from '../fx/Impacts';
 import { Pieces } from '../pieces/Pieces';
 import { assets } from '../pieces/assets';
-import type { PieceDetail } from '../director/sceneStore';
+import type { PieceDetail, PieceSet } from '../director/sceneStore';
 import { director, sceneStore, useScene } from '../runtime';
 import { Board } from './Board';
 import { CameraRig } from './CameraRig';
@@ -32,9 +32,15 @@ function RendererSettings({ post }: { post: boolean }) {
   return null;
 }
 
-/** Piece detail: light, standard or full models (full ones downloaded the first time). */
-function ModelDetail({ level }: { level: PieceDetail }) {
+/**
+ * Which pieces to draw: the model files (downloaded the first time they are on) or the
+ * built-in statues, and how much of each model (full ones downloaded the first time).
+ */
+function ModelDetail({ set, level }: { set: PieceSet; level: PieceDetail }) {
   const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    void assets.setModels(set === 'models', gl);
+  }, [gl, set]);
   useEffect(() => {
     void assets.setDetail(level, gl);
   }, [gl, level]);
@@ -60,6 +66,7 @@ export function GameScene() {
   const quality = QUALITY[qualityId];
   const targetFps = useScene((s) => s.settings.targetFps);
   const pieceDetail = useScene((s) => s.settings.pieceDetail);
+  const pieceSet = useScene((s) => s.settings.pieceSet);
   // Resolution scales within the quality level's range as the frame rate allows, before
   // Auto quality steps a whole level up or down.
   const [dprFactor, setDprFactor] = useState(1);
@@ -79,13 +86,12 @@ export function GameScene() {
       }}
       onCreated={({ gl }) => {
         gl.domElement.setAttribute('data-testid', 'game-canvas');
-        void assets.loadModels(gl);
         const s = sceneStore.getState().settings;
         if (s.qualityAuto) sceneStore.getState().updateSettings({ quality: guessQuality(rendererName(gl)), qualityAuto: true });
       }}
     >
       <RendererSettings post={quality.post.enabled} />
-      <ModelDetail level={pieceDetail} />
+      <ModelDetail set={pieceSet} level={pieceDetail} />
       <PerformanceMonitor
         key={targetFps} // a new target starts the measuring afresh
         ms={500}

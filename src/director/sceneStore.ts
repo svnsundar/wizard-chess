@@ -27,7 +27,11 @@ export interface Settings {
   targetFps: TargetFps;
   /** How detailed the piece models are, independent of the quality level. */
   pieceDetail: PieceDetail;
+  /** The model files in public/models, or the game's own built-in statues. */
+  pieceSet: PieceSet;
 }
+
+export type PieceSet = 'models' | 'builtin';
 
 export type PieceDetail = 'light' | 'standard' | 'full';
 export const PIECE_DETAIL: readonly PieceDetail[] = ['light', 'standard', 'full'];
@@ -100,6 +104,7 @@ export const DEFAULT_SETTINGS: Settings = {
   followTurn: true,
   targetFps: 60,
   pieceDetail: 'standard',
+  pieceSet: 'models',
 };
 
 const SETTINGS_KEY = 'wizard-chess:settings:v1';
@@ -111,6 +116,7 @@ function sanitize(settings: Settings): Settings {
   settings.sfxVolume = Math.min(1, Math.max(0, settings.sfxVolume));
   if (!TARGET_FPS.includes(settings.targetFps)) settings.targetFps = DEFAULT_SETTINGS.targetFps;
   if (!PIECE_DETAIL.includes(settings.pieceDetail)) settings.pieceDetail = DEFAULT_SETTINGS.pieceDetail;
+  if (settings.pieceSet !== 'builtin') settings.pieceSet = 'models';
   return settings;
 }
 

@@ -21,6 +21,15 @@ describe('settings', () => {
     expect(createSceneStore(memory({ 'wizard-chess:settings:v1': JSON.stringify({ targetFps: 'fast' }) })).getState().settings.targetFps).toBe(60);
   });
 
+  it('uses the model files by default and can switch to the built-in statues', () => {
+    const store = createSceneStore(memory());
+    expect(store.getState().settings.pieceSet).toBe('models');
+    store.getState().updateSettings({ pieceSet: 'builtin' });
+    expect(store.getState().settings.pieceSet).toBe('builtin');
+    store.getState().updateSettings({ pieceSet: 'plastic' as never });
+    expect(store.getState().settings.pieceSet).toBe('models');
+  });
+
   it('piece detail is standard by default and can be light or full', () => {
     const store = createSceneStore(memory());
     expect(store.getState().settings.pieceDetail).toBe('standard');

@@ -345,16 +345,52 @@ export class AssetRegistry {
     return this._version;
   }
 
-  /** The current template for a piece: the real model once loaded, else the stand-in. */
+  /**
+   * The current template for a piece: the real model once loaded (and while model files
+   * are switched on), else the built-in stand-in.
+   */
   get(color: Color, type: PieceType): PieceTemplate {
     const key = color + type;
-    let t = this.templates.get(key);
+    return (this.useModels ? this.templates.get(key) : undefined) ?? this.standIn(color, type);
+  }
+
+  /** The built-in procedural statue, whatever model files exist. */
+  standIn(color: Color, type: PieceType): PieceTemplate {
+    const key = color + type;
+    let t = this.standIns.get(key);
     if (!t) {
       t = proceduralTemplate(color, type);
-      this.templates.set(key, t);
+      this.standIns.set(key, t);
     }
     return t;
   }
+
+  /** True when there are model files to switch between. */
+  get hasModels(): boolean {
+    return this.available().length > 0;
+  }
+
+  get modelsOn(): boolean {
+    return this.useModels;
+  }
+
+  /**
+   * Draw the model files (true) or the built-in statues (false). Models are downloaded
+   * the first time they are switched on.
+   */
+  async setModels(on: boolean, renderer: THREE.WebGLRenderer): Promise<void> {
+    if (on === this.useModels && (!on || this.modelsLoad)) return;
+    this.useModels = on;
+    if (on) {
+      this.modelsLoad ??= this.loadModels(renderer);
+      await this.modelsLoad;
+    }
+    this.changed();
+  }
+
+  private useModels = true;
+  private modelsLoad: Promise<void> | null = null;
+  private standIns = new Map<string, PieceTemplate>();
 
   subscribe(fn: () => void): () => void {
     this.listeners.add(fn);
@@ -391,7 +427,7 @@ export class AssetRegistry {
     await Promise.all(
       todo.map(async ({ color, type, lod1, fractured }) => {
         try {
-          const height = this.get(color, type).height;
+          const height = this.standIn(color, type).height;
           const [main, l1, fr] = await Promise.all([
             load(modelFileName(color, type)),
             lod1 ? load(modelFileName(color, type, '_lod1')) : Promise.resolve(null),
@@ -441,7 +477,7 @@ export class AssetRegistry {
       todo.map(async ({ color, type }) => {
         try {
           const gltf = await load(modelFileName(color, type, '_ultra'));
-          normalizeModel(gltf.scene, this.get(color, type).height, MAX_FOOTPRINT, fitScaleOf(gltf));
+          normalizeModel(gltf.scene, this.standIn(color, type).height, MAX_FOOTPRINT, fitScaleOf(gltf));
           dressBareModel(gltf.scene, sideMaterials(color).body);
           this.ultraScenes.set(color + type, gltf.scene);
         } catch (e) {

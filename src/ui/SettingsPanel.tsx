@@ -1,5 +1,6 @@
 import { PIECE_DETAIL, TARGET_FPS, type Quality } from '../director/sceneStore';
 import { gameStore, netStore, sceneStore, useScene } from '../runtime';
+import { assets } from '../pieces/assets';
 import { speechSupported } from './VoiceControl';
 import { showTitle } from './flow';
 
@@ -63,6 +64,21 @@ export function SettingsPanel() {
             );
           })}
         </div>
+        {assets.hasModels && (
+          <label className="slider-row fps-row">
+            <span>
+              Piece set
+              <small>The model files in public/models, or the game's own statues.</small>
+            </span>
+            <span className="seg fps-seg">
+              {(['models', 'builtin'] as const).map((p) => (
+                <button key={p} className={s.pieceSet === p ? 'on' : ''} data-piece-set={p} onClick={() => update({ pieceSet: p })}>
+                  {p === 'models' ? 'Models' : 'Built-in'}
+                </button>
+              ))}
+            </span>
+          </label>
+        )}
         <label className="slider-row fps-row">
           <span>
             Piece detail
