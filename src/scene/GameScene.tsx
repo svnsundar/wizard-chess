@@ -7,6 +7,7 @@ import { Dust } from '../fx/Dust';
 import { Impacts } from '../fx/Impacts';
 import { Pieces } from '../pieces/Pieces';
 import { assets } from '../pieces/assets';
+import type { PieceDetail } from '../director/sceneStore';
 import { director, sceneStore, useScene } from '../runtime';
 import { Board } from './Board';
 import { CameraRig } from './CameraRig';
@@ -19,7 +20,7 @@ import { PointerInput } from './PointerInput';
 import { PerfStats } from './PerfStats';
 import { PostFX } from './PostFX';
 import { presetPose } from './cameraPresets';
-import { QUALITY, guessQuality, stepQuality } from './quality';
+import { QUALITY, fpsBounds, guessQuality, stepQuality } from './quality';
 
 /** Tone mapping lives in the post chain when it is on, in the renderer otherwise. */
 function RendererSettings({ post }: { post: boolean }) {
@@ -31,12 +32,12 @@ function RendererSettings({ post }: { post: boolean }) {
   return null;
 }
 
-/** On Ultra, swap in the full-detail piece models (downloaded the first time). */
-function ModelDetail({ ultra }: { ultra: boolean }) {
+/** Piece detail: light, standard or full models (full ones downloaded the first time). */
+function ModelDetail({ level }: { level: PieceDetail }) {
   const gl = useThree((s) => s.gl);
   useEffect(() => {
-    void assets.setUltra(ultra, gl);
-  }, [gl, ultra]);
+    void assets.setDetail(level, gl);
+  }, [gl, level]);
   return null;
 }
 
@@ -57,6 +58,8 @@ export function GameScene() {
   const start = presetPose('player', 'w');
   const qualityId = useScene((s) => s.settings.quality);
   const quality = QUALITY[qualityId];
+  const targetFps = useScene((s) => s.settings.targetFps);
+  const pieceDetail = useScene((s) => s.settings.pieceDetail);
   // Resolution scales within the quality level's range as the frame rate allows, before
   // Auto quality steps a whole level up or down.
   const [dprFactor, setDprFactor] = useState(1);
@@ -82,11 +85,12 @@ export function GameScene() {
       }}
     >
       <RendererSettings post={quality.post.enabled} />
-      <ModelDetail ultra={qualityId === 'ultra'} />
+      <ModelDetail level={pieceDetail} />
       <PerformanceMonitor
+        key={targetFps} // a new target starts the measuring afresh
         ms={500}
         iterations={8}
-        bounds={() => [38, 75]}
+        bounds={() => fpsBounds(targetFps)}
         flipflops={3}
         onChange={({ factor }) => setDprFactor(factor)}
         onDecline={() => autoQuality(-1)}

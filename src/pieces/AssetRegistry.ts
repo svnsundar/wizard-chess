@@ -31,8 +31,15 @@ export function modelFileName(color: Color, type: PieceType, suffix: '' | '_lod1
 
 /** Distance (world units) beyond which the lighter LOD1 is drawn. */
 export const LOD_DISTANCE = 17;
-/** On Ultra, the full-detail model is drawn nearer than this; the regular one beyond. */
+/** With full piece detail, the full model is drawn nearer than this; the regular one beyond. */
 export const ULTRA_DISTANCE = 9;
+
+/**
+ * How much of a real model to draw: `light` only ever draws the LOD1 (about 40% of the
+ * triangles), `standard` the regular model with LOD1 far away, `full` adds the
+ * full-detail `_ultra` model up close.
+ */
+export type ModelDetail = 'light' | 'standard' | 'full';
 
 export interface PieceInstance {
   /** Add this to the scene. A THREE.LOD holding the detail levels. */
@@ -238,8 +245,8 @@ function glbTemplate(
   lod1: GLTF | null,
   fractured: GLTF | null,
   height: number,
-  /** The full-detail scene when Ultra detail is on and it has loaded, else null. */
-  ultra: () => THREE.Object3D | null = () => null,
+  /** The detail level now, and the full-detail scene once it has loaded. */
+  detail: () => { level: ModelDetail; full: THREE.Object3D | null } = () => ({ level: 'standard', full: null }),
 ): PieceTemplate {
   const { glowColor, body } = sideMaterials(color);
   for (const gltf of [main, lod1, fractured]) {
@@ -280,13 +287,13 @@ function glbTemplate(
         return copy;
       };
       const lod = new THREE.LOD();
-      const near = ultra();
-      const level0 = prepare(main.scene);
-      if (near) {
-        lod.addLevel(prepare(near), 0);
+      const { level, full } = detail();
+      const level0 = prepare(level === 'light' && lod1 ? lod1.scene : main.scene);
+      if (level === 'full' && full) {
+        lod.addLevel(prepare(full), 0);
         lod.addLevel(level0, ULTRA_DISTANCE);
       } else lod.addLevel(level0, 0);
-      if (lod1) lod.addLevel(prepare(lod1.scene), LOD_DISTANCE);
+      if (lod1 && level !== 'light') lod.addLevel(prepare(lod1.scene), LOD_DISTANCE);
 
       const mixer = main.animations.length ? new THREE.AnimationMixer(level0) : null;
       let current: THREE.AnimationAction | null = null;
@@ -391,8 +398,8 @@ export class AssetRegistry {
             fractured ? load(modelFileName(color, type, '_fractured')) : Promise.resolve(null),
           ]);
           const key = color + type;
-          const ultra = () => (this.ultraOn ? (this.ultraScenes.get(key) ?? null) : null);
-          this.templates.set(key, glbTemplate(color, type, main, l1, fr, height, ultra));
+          const detail = () => ({ level: this.detailLevel, full: this.ultraScenes.get(key) ?? null });
+          this.templates.set(key, glbTemplate(color, type, main, l1, fr, height, detail));
         } catch (e) {
           console.warn(`[assets] could not load ${modelFileName(color, type)}; keeping the stand-in`, e);
         }
@@ -403,25 +410,26 @@ export class AssetRegistry {
   }
 
   /**
-   * Ultra detail: draw the full-detail `_ultra` models up close. They are only downloaded
-   * the first time this is turned on; pieces without one keep their regular model.
+   * Switch how much of each real model is drawn (see `ModelDetail`). The full-detail
+   * `_ultra` models are only downloaded the first time `full` is chosen; pieces without
+   * one keep their regular model.
    */
-  async setUltra(on: boolean, renderer: THREE.WebGLRenderer, baseUrl = `${import.meta.env.BASE_URL}models/`): Promise<void> {
-    if (on === this.ultraOn) return;
-    this.ultraOn = on;
-    if (on) {
+  async setDetail(level: ModelDetail, renderer: THREE.WebGLRenderer, baseUrl = `${import.meta.env.BASE_URL}models/`): Promise<void> {
+    if (level === this.detailLevel) return;
+    this.detailLevel = level;
+    if (level === 'full') {
       this.ultraLoad ??= this.loadUltra(renderer, baseUrl);
       await this.ultraLoad;
-      if (!this.ultraOn) return; // turned off again while downloading
+      if (this.detailLevel !== 'full') return; // changed again while downloading
     }
     this.changed();
   }
 
-  get ultra(): boolean {
-    return this.ultraOn;
+  get detail(): ModelDetail {
+    return this.detailLevel;
   }
 
-  private ultraOn = false;
+  private detailLevel: ModelDetail = 'standard';
   private ultraLoad: Promise<void> | null = null;
   private ultraScenes = new Map<string, THREE.Object3D>();
 

@@ -1,4 +1,4 @@
-import type { Quality } from '../director/sceneStore';
+import { PIECE_DETAIL, TARGET_FPS, type Quality } from '../director/sceneStore';
 import { gameStore, netStore, sceneStore, useScene } from '../runtime';
 import { speechSupported } from './VoiceControl';
 import { showTitle } from './flow';
@@ -63,6 +63,32 @@ export function SettingsPanel() {
             );
           })}
         </div>
+        <label className="slider-row fps-row">
+          <span>
+            Piece detail
+            <small>Light is about 10K triangles a piece, Standard 30K, Full the complete sculpts (up to 70K).</small>
+          </span>
+          <span className="seg fps-seg detail-seg">
+            {PIECE_DETAIL.map((d) => (
+              <button key={d} className={s.pieceDetail === d ? 'on' : ''} data-detail={d} onClick={() => update({ pieceDetail: d })}>
+                {d[0]!.toUpperCase() + d.slice(1)}
+              </button>
+            ))}
+          </span>
+        </label>
+        <label className="slider-row fps-row">
+          <span>
+            Frame rate target
+            <small>Auto quality keeps the best look that holds this. Lower favours looks over smoothness.</small>
+          </span>
+          <span className="seg fps-seg">
+            {TARGET_FPS.map((f) => (
+              <button key={f} className={s.targetFps === f ? 'on' : ''} data-fps={f} onClick={() => update({ targetFps: f })}>
+                {f}
+              </button>
+            ))}
+          </span>
+        </label>
         <Toggle checked={s.showFps} onChange={(v) => update({ showFps: v })} label="Show frame rate" hint="A small readout in the corner, for tuning the quality level" testId="show-fps" />
         <Toggle checked={s.cinematicCaptures} onChange={(v) => update({ cinematicCaptures: v })} label="Cinematic captures" hint="Cut to a low, close angle when a piece is taken" testId="cinematic" />
 

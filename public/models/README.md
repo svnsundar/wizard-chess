@@ -11,6 +11,9 @@ Optional extras for the same piece:
 
 - `…_lod1.glb`: a lighter version (about 40% of the triangles) drawn when the piece is far
   from the camera. `bun run optimize-models` makes this for you.
+- `…_ultra.glb`: a full-detail version, drawn up close when Settings → Piece detail is
+  Full (downloaded only then). `bun run optimize-models` compresses it but never
+  simplifies it.
 - `…_fractured.glb`: the same model pre-split into 20–40 chunks, used when the piece is
   shattered by a capture. Without it, the game fractures the model itself (Phase 6).
 

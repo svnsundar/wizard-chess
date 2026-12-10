@@ -2,7 +2,7 @@
 // Optimizes every .glb in public/models (or the folder given as the first argument):
 //   dedupe → weld → simplify to the 30K-triangle LOD0 budget → meshopt compression,
 // and writes a ~40% LOD1 next to each model as <name>_lod1.glb. <name>_ultra.glb files
-// (full detail for the Ultra setting) are only compressed.
+// (full detail for the Full piece detail setting) are only compressed.
 // Textures are converted to KTX2 when the KTX-Software `toktx` tool is on PATH.
 //
 //   bun run optimize-models            # in place, originals backed up to public/models/_src
@@ -45,7 +45,7 @@ async function main() {
     return;
   }
   const files = readdirSync(dir).filter((f) => f.endsWith('.glb') && !f.endsWith('_lod1.glb'));
-  // _ultra models are the full-detail versions for the Ultra setting: compressed, never simplified
+  // _ultra models are the full-detail versions for Full piece detail: compressed, never simplified
   const isUltra = (f) => f.endsWith('_ultra.glb');
   if (files.length === 0) {
     console.log(`[optimize-models] no .glb files in ${dir} (procedural stand-ins are used until models are added)`);
@@ -72,7 +72,7 @@ async function main() {
       doc.createExtension(EXTMeshoptCompression).setRequired(true);
       await doc.transform(meshopt({ encoder: MeshoptEncoder }));
       await io.write(path, doc);
-      console.log(`[optimize-models] ${file}: ${before} tris kept (Ultra detail)`);
+      console.log(`[optimize-models] ${file}: ${before} tris kept (full detail)`);
       continue;
     }
     if (ratio0 < 1) await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: ratio0, error: 0.001 }));
