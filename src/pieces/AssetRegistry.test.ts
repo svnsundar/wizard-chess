@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { AssetRegistry, dressBareModel, fitScaleOf, modelFileName, normalizeModel } from './AssetRegistry';
+import { AssetRegistry, STAND_IN_K, dressBareModel, fitScaleOf, modelFileName, normalizeModel, standInGeometry } from './AssetRegistry';
 
 describe('AssetRegistry', () => {
   it('names model files as {white|black}_{type}[suffix].glb', () => {
@@ -80,5 +80,16 @@ describe('AssetRegistry', () => {
     expect(fitScaleOf(gltf({}))).toBe(1);
     expect(fitScaleOf(gltf({ fitScale: -2 }))).toBe(1);
     expect(fitScaleOf(gltf({ fitScale: 'big' }))).toBe(1);
+  });
+
+  it('sculpts the stand-ins finer for full detail', () => {
+    const tris = (g: THREE.BufferGeometry) => (g.index ? g.index.count : g.getAttribute('position').count) / 3;
+    for (const t of ['p', 'n', 'k'] as const) {
+      const light = tris(standInGeometry('w', t, STAND_IN_K.lod1).body);
+      const standard = tris(standInGeometry('w', t, STAND_IN_K.lod0).body);
+      const full = tris(standInGeometry('w', t, STAND_IN_K.full).body);
+      expect(standard).toBeGreaterThan(light);
+      expect(full).toBeGreaterThan(standard * 3);
+    }
   });
 });

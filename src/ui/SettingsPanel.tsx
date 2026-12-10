@@ -82,7 +82,7 @@ export function SettingsPanel() {
         <label className="slider-row fps-row">
           <span>
             Piece detail
-            <small>Light is about 10K triangles a piece, Standard 30K, Full the complete sculpts (up to 70K).</small>
+            <small>For both piece sets. Full draws the finest versions up close: smoother, but several times the triangles.</small>
           </span>
           <span className="seg fps-seg detail-seg">
             {PIECE_DETAIL.map((d) => (

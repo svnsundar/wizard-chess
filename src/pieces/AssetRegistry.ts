@@ -86,12 +86,20 @@ function once<T>(fn: () => T): () => T {
 
 // ------------------------------------------------------------------ procedural
 
+/** Sculpting detail (segment multiplier) for the stand-ins' levels: far, regular, full. */
+export const STAND_IN_K = { lod1: 0.45, lod0: 1, full: 2.5 } as const;
+
 const geometryCache = new Map<string, PieceGeometry>();
 export function proceduralGeometry(color: Color, type: PieceType, lod: 0 | 1): PieceGeometry {
-  const key = `${color}${type}${lod}`;
+  return standInGeometry(color, type, lod === 0 ? STAND_IN_K.lod0 : STAND_IN_K.lod1);
+}
+
+/** A stand-in's geometry at sculpting detail `k` (segment multiplier), cached. */
+export function standInGeometry(color: Color, type: PieceType, k: number): PieceGeometry {
+  const key = `${color}${type}${k}`;
   let g = geometryCache.get(key);
   if (!g) {
-    g = buildPiece(color, type, { k: lod === 0 ? 1 : 0.45 });
+    g = buildPiece(color, type, { k });
     // fine-grained stone texture: one repeat every ~0.22 units
     g = { ...g, body: applyBoxUV(g.body, 4.5) };
     g.body.computeBoundingBox();
@@ -109,7 +117,7 @@ function hitProxy(height: number): THREE.Mesh {
   return m;
 }
 
-function proceduralTemplate(color: Color, type: PieceType): PieceTemplate {
+function proceduralTemplate(color: Color, type: PieceType, detail: () => ModelDetail = () => 'standard'): PieceTemplate {
   const mats = sideMaterials(color);
   const lod0 = proceduralGeometry(color, type, 0);
   const height = lod0.body.boundingBox!.max.y;
@@ -134,11 +142,21 @@ function proceduralTemplate(color: Color, type: PieceType): PieceTemplate {
     instantiate() {
       const glow = mats.glow.clone();
       const lod = new THREE.LOD();
-      for (const [level, dist] of [
-        [0, 0],
-        [1, LOD_DISTANCE],
-      ] as const) {
-        const g = proceduralGeometry(color, type, level);
+      // light: the far sculpt only; standard: regular then far; full: a finer sculpt up close
+      const levels: [number, number][] = {
+        light: [[STAND_IN_K.lod1, 0]],
+        standard: [
+          [STAND_IN_K.lod0, 0],
+          [STAND_IN_K.lod1, LOD_DISTANCE],
+        ],
+        full: [
+          [STAND_IN_K.full, 0],
+          [STAND_IN_K.lod0, ULTRA_DISTANCE],
+          [STAND_IN_K.lod1, LOD_DISTANCE],
+        ],
+      }[detail()] as [number, number][];
+      for (const [k, dist] of levels) {
+        const g = standInGeometry(color, type, k);
         const group = new THREE.Group();
         const add = (geom: THREE.BufferGeometry | null, mat: THREE.Material, shadows = true) => {
           if (!geom) return;
@@ -359,7 +377,7 @@ export class AssetRegistry {
     const key = color + type;
     let t = this.standIns.get(key);
     if (!t) {
-      t = proceduralTemplate(color, type);
+      t = proceduralTemplate(color, type, () => this.detailLevel);
       this.standIns.set(key, t);
     }
     return t;
